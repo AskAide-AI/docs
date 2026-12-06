@@ -111,6 +111,7 @@ const STUDY_CONFIG_SELECTORS = {
   //     inlineError  → inline error bubble (mid-session, non-blocking)
   //     error        → full-screen error (initial load failure)
   //     mastered     → positive terminal (chapter tapped out)
+  //     generationStage → 'starting' | 'writing' | 'saving' | null (what the server is doing)
   //     retryCount   → number of failed-generation retries attempted
   //   Entry point: loadQuestions(isPolling)
   //     true  → suppress full-screen loader (next-batch fetch)
@@ -140,7 +141,7 @@ The `useQuestionPolling` hook (see `src/hooks/useQuestionPolling.js`) drives que
 | State | UI Treatment | Meaning |
 |---|---|---|
 | `loading=true` | Full-screen skeleton | Initial load before first batch arrives |
-| `isGenerating=true` | Inline spinner + typewriter morphing messages | Backend reports `"generating"`; polling every 5s |
+| `isGenerating=true` | Inline spinner + a progress line | Backend reports `"generating"`; polling every 5s. With a `stage` in the response the line reads "Getting your questions ready..." (`starting`), "Writing new questions from your chapter..." (`writing`) or "Almost there, saving your questions..." (`saving`); with none, the typewriter messages show |
 | `inlineError` set | Inline error bubble (mid-session, non-blocking) | A batch fetch failed after questions were already shown |
 | `error` set | Full-screen error with "Try Again" button | Initial load failed before questions ever appeared |
 | `mastered=true` | Inline celebration banner (Trophy icon) | Chapter tapped out; see **Mastered State** below |
@@ -177,7 +178,7 @@ The endpoint is a **fast status check** — it NEVER blocks on AI generation. Th
 | Value | Meaning | Hook Behaviour |
 |---|---|---|
 | Absent / `undefined` + non-empty `data` array | Questions are ready | Stop polling, render questions immediately |
-| `"generating"` | AI is still generating; check back later | Keep polling every 5s (max 60 polls ≈ 5 min total budget) |
+| `"generating"` | AI is still generating; check back later. May carry `stage`: `starting`, `writing` or `saving` | Keep polling every 5s (max 60 polls ≈ 5 min total budget); store the stage for the progress line |
 | `"failed"` | Generation failed; backend can retry | Re-kick once with `retry=true`, then resume polling (max 2 retries, then give up with inline error) |
 | `"mastered"` | All questions exhausted for this selection | Terminal; set `mastered=true` — celebrate, don't error (see below) |
 
@@ -281,6 +282,8 @@ await selectDropdownOption(page, 'Chapter', 'Light');
 > **Subject dropdown is DISABLED until Class is selected.**
 > **Chapter dropdown is DISABLED until Subject is selected.**
 > **Start button is DISABLED until Class + Subject + Chapter are selected.**
+>
+> On phones **Start Learning** is pinned above the bottom bar (position fixed), so scroll is not needed to reach it.
 
 ### Pre-filled configurations
 
@@ -399,8 +402,14 @@ async function startStudySession(page, config) {
 | Tab or app switch | No dialog. Switching tabs does not interrupt the test flow. |
 | In-app navigation | Clicking the Navbar, BottomNav or mobile menu during a session opens the "leave session?" `ConfirmDialog`. |
 | Leaving without End Session | The session is ended for the student: `PATCH /sessions/:id/end` on in-app navigation, or a `keepalive` fetch on `pagehide` when the tab closes. Sessions with no answers are not ended. |
-| Practice tour | Starts after the first answer (about 1.8 s later), not when the session loads. Automation may need to dismiss it after answering the first question. |
-| Result card | New badges pop up first; the result card opens after the last one is dismissed. With 3+ answers, the footer shows **Challenge on WhatsApp** (shorter label "Challenge a friend" below 360 px) and a copy-link button. |
+| Practice tour | Starts after the first answer (about 1.8 s later), not when the session loads. It draws no dimming overlay, so the answer buttons stay clickable; automation can still dismiss it. |
+| Wrong answer | The answer panel (`data-testid="answer-panel"`) shows the verdict and the full explanation, with **Next** pinned below it; focus moves to **Next**. The session does not advance until **Next** is pressed. A right answer advances by itself after 1.5 s. |
+| Report | A **Report** text button sits under the question. It reports the question that was on screen when it was tapped, and the 1.5 s auto-advance pauses while its sheet is open. The 1 to 4 option shortcuts ignore keys typed in fields and are off while a dialog is open. |
+| 10-answer pause | After every 10th answer a card under the answered question says "10 done. You got N of 10 right. Continue or finish?" with **Continue** and **Finish and see results**; there is no **Next** while it shows. A first session also gets a "5 done!" card with **Keep going**, which gives way to the pause at 10. |
+| Fill-in-the-blank marking | A typed answer matches the key ignoring letter case, spaces, a hyphen between two letters, a trailing full stop and subscript or superscript digits (`CO₂` equals `CO2`). Other digits and a minus sign must match. Multiple choice stays exact. The box turns off auto-capitalise, auto-correct and spell check. |
+| History | Each answered question is one line (a wrong one keeps the right answer). Options never show an old `A.` to `D.` letter. `*italic*` and `**bold**` in questions and explanations render as emphasis. |
+| Results | The results dialog opens first; a new badge is its own card after it. Esc does what **Back to Dashboard** does and a tap outside does nothing (focus is trapped and the page behind is inert). A **Weak topics** card (`data-testid="weak-topics"`) lists topics under 50% correct in the session with **Practise these**; with no weak topic, **Practise again** shows instead. The rating is one line under the primary button. With 3+ answers, **Challenge on WhatsApp** (shorter label "Challenge a friend" below 360 px) and a copy-link button are in the pinned footer. |
+| Survey | The 0 to 10 survey (`data-testid="nps-scores"`, 44 px cells, **Not now**) opens only when the student leaves the results (Back to Dashboard, X, Esc or Practise these), never over the score. |
 
 ---
 

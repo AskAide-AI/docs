@@ -8,7 +8,7 @@ sidebar_position: 480
 
 ## Entry Point
 
-`main.py` → FastAPI app with lifespan keep-alive task. Warms MongoDB + the live LLM (saved admin choice, else env default) on start. Qdrant, embeddings, and RAGSystem are lazy-loaded on first use.
+`main.py` → FastAPI app with lifespan keep-alive task. Warms MongoDB + the live LLM (saved admin choice, else env default) on start. Qdrant, embeddings, and RAGSystem are built once per process in a background task right after startup (so the first question-generation request after a restart is not slow and readiness is not delayed); if that fails they stay lazy and are built on first use. `WARM_HEAVY_SINGLETONS=false` turns the background warm-up off.
 
 ## Service Layer
 
@@ -46,6 +46,8 @@ Provider factory in `services/llm_service.py` (`get_llm_service_class()`). Imple
 
 **Live switching:** `get_llm_service()` (`services/shared.py`) returns one `SwitchableLLM` (`services/active_llm.py`) that forwards every call to the active provider client. Every service holds that wrapper, so a SuperAdmin switch from /admin → AI System (`/v1/admin/llm/*`, logic in `services/llm_admin.py`) swaps the client inside it and the whole app follows instantly — no restart; in-flight calls finish on the old client. The choice is saved in MongoDB `llm_settings` (scoped per deployment) and read once at startup; with none, `LLM_PROVIDER` + `<PROVIDER>_MODEL` is the default. API keys stay in env — a provider is usable only if its key is set. There is no cross-provider fallback.
 
+**Model per feature:** each AI feature (chapter PDF processing, practice questions, teacher-assistant chat, teacher-assistant content, learning insights) gets its LLM from `get_llm_service(<feature>)` (`services/feature_llm.py`). It follows the live model unless a SuperAdmin gave that feature its own provider/model or temperature (saved in MongoDB `llm_settings`, tested before saving, reset with one call). With nothing saved, every feature behaves exactly like the live model.
+
 **Key rules:**
 - All LLM methods return **generators** — iterate with `for`
 - Use `ResponseSchema` + `JsonSchema` for all structured output
@@ -54,7 +56,7 @@ Provider factory in `services/llm_service.py` (`get_llm_service_class()`). Imple
 ## Embedding Layer
 
 `utils/embedding.py` supports fallback chain via `EMBEDDING_PROVIDERS` env var:
-`ollama, external, openai, google` — tried left to right.
+`ollama, external, openai, google` — tried left to right. When `EMBEDDING_PROVIDERS` is unset the chain is `ollama,google`.
 
 All embeddings auto-normalize to `QDRANT_VECTOR_SIZE` (default 384).
 
@@ -74,7 +76,9 @@ Upload → Extract text (TXT/PDF/DOCX)
 ```
 Topics from MongoDB → Filter Qdrant by topic
   → Sample chunks (QG_CANDIDATE_SAMPLE=12 from QG_CANDIDATE_POOL=200)
-  → Build LLM context → Generate → Return questions
+  → Build a trimmed LLM context (chunk text + this chapter's topic names)
+  → Generate (first round asks for a few extra) → Validate
+  → Strip A./B. option letters → Return questions
 ```
 
 ### RAG Query

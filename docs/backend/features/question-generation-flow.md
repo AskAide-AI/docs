@@ -30,7 +30,7 @@ Response is the standard envelope; the batch result lives one level deep:
 
 ```jsonc
 { "success": true, "message": "Questions batch fetched successfully",
-  "data": { "success": true, "data": [/* questions */], "status": "...", "message": "..." } }
+  "data": { "success": true, "data": [/* questions */], "status": "...", "stage": "...", "message": "..." } }
 ```
 
 `data.status` values the client acts on:
@@ -38,9 +38,15 @@ Response is the standard envelope; the batch result lives one level deep:
 | status        | meaning                                          | client action                          |
 |---------------|--------------------------------------------------|----------------------------------------|
 | _(absent)_    | `data.data` has questions                         | render them, stop polling              |
-| `generating`  | a background job is in flight                      | poll again in 5s, **no** `retry` flag  |
-| `failed`      | last generation errored                           | re-kick with `retry=true` (max 2x); backend auto-recovers after 2 min cooldown |
+| `generating`  | a background job is in flight (`data.stage` says where: `starting`, `writing`, `saving`) | poll again in 5s, **no** `retry` flag  |
+| `failed`      | last generation errored                           | re-kick with `retry=true` (max 2x); backend auto-recovers after a 2 min cooldown, or after 6 hours once it has failed 3 times in a row |
 | `mastered`    | chapter is tapped out (content-complete)          | terminal — celebrate, offer next step  |
+
+`data.stage` is present only while `status` is `generating`. It is the job's
+current step: `starting` (claimed, not yet calling the AI service), `writing`
+(the AI call is running) or `saving` (the questions are being de-duplicated and
+stored). It lets the practice screen say more than a spinner. A restarted job
+goes back to `starting`.
 
 > ⚠️ The status lives at `data.status`, **not** the top level. Reading it at the
 > wrong depth is the original bug that caused the request storm (see §5).
@@ -51,13 +57,20 @@ Response is the standard envelope; the batch result lives one level deep:
 
 When a session has no unanswered questions left:
 
-1. **Job `processing` & fresh** → return `generating` (never block).
-2. **Job `processing` & stale (>5 min)** → atomically restart it (timestamp-guarded
-   so only one request relaunches), return `generating`.
-3. **Job `failed` & cooldown elapsed (>2 min)** → auto-recover (atomically reset to
-   `processing`), restart background generation, return `generating`.
+1. **Job `processing` & fresh** → return `generating` with its `stage` (never block).
+2. **Job `processing` & stale** → atomically restart it (guarded on the `updatedAt`
+   that was read, so only one request relaunches), return `generating`. "Stale"
+   means no heartbeat for 90 s (see below); a job with no heartbeat (started
+   before heartbeats existed) keeps the old rule of 5 min without an update.
+3. **Job `failed` & cooldown elapsed** → auto-recover (atomically reset to
+   `processing`), restart background generation, return `generating`. The
+   cooldown is 2 min, but after 3 failures in a row (`failedAttempts`) it is
+   6 hours.
 4. **Content-complete?** (see §3) → return `mastered`. Terminal, *even on retry*.
-5. **Job `failed` & cooldown not elapsed** → return `failed`.
+5. **Job `failed` & cooldown not elapsed** → return `failed`. After 3 failures in
+   a row the message is a friendly "we couldn't make questions for this
+   selection right now, try another chapter or difficulty, or come back in a few
+   hours".
 6. **Otherwise** (no job / completed pool drained / failed+retry) → **endless
    practice**: atomically claim the job and start background generation, return
    `generating`.
@@ -66,14 +79,40 @@ When a session has no unanswered questions left:
 
 - `questionGenerationJob` has a **unique** compound index on
   `(chapterId, questionType, difficulty)`.
-- `_claimGenerationJob` does an upsert with a `status: { $ne: 'processing' }`
-  filter. Concurrent first-time requests collide on duplicate-key (11000) → only
-  one wins → no duplicate AI generations.
+- `_claimGenerationJob` does an upsert whose filter matches a job that is not
+  `processing`, or one whose `updatedAt` is older than 30 min. Concurrent
+  first-time requests collide on duplicate-key (11000) → only one wins → no
+  duplicate AI generations. The 30-minute clause lets a new run take over a job
+  whose server restarted mid-run (a deploy kills the background task); a real
+  run is two AI calls of at most 4 min each, so it can never cut into a live one.
+
+### Heartbeat and stage
+
+The process running a job writes `lastHeartbeat` every 30 s and stops when the
+run ends. No beat for 90 s means the process died, so the next poll restarts the
+job in about a minute and a half instead of waiting out 5 min. A slow AI call
+keeps beating and ends at its own 4-minute timeout. The same process records
+`stage` as it goes (`starting`, then `writing` around the first AI call, then
+`saving`); both writes are best effort and never fail the run.
+
+### Retry cap
+
+Each failed run adds 1 to `failedAttempts` on the job, and any successful run
+resets it to 0. Once it reaches 3 the auto-retry waits 6 hours instead of 2 min,
+so a selection the AI cannot serve (for example a poem it returns nothing for)
+stops costing an AI call every couple of minutes while a student polls.
+
+### Serving each question once
+
+The same question can exist twice under different ids (older generation runs,
+before insert-time de-duplication). `getQuestionsBatch` serves each question text
+once per session: it skips stems the student already answered in the session and
+stems already picked for the batch. Nothing is changed in the database.
 
 ### Timeouts (must stay ordered)
 
 - AI fetch abort: **4 min** (`AI_REQUEST_TIMEOUT_MS`).
-- Stale-job threshold: **5 min** (`STALE_TIMEOUT_MS`).
+- Stale-job threshold: **90 s** without a heartbeat (**5 min** for a job with no heartbeat, `STALE_TIMEOUT_MS`).
 - Frontend poll interval: **5 s**; total budget **~5 min** (`MAX_POLLS`).
 
 A hung AI call aborts (→ `failed`) *before* the stale logic could spawn a
@@ -129,9 +168,11 @@ Backend `.env`:
 QUESTION_PREFETCH_AHEAD=10   # warm next batch when this many or fewer remain
 QUESTION_MIN_NEW_PER_RUN=3   # a run adding fewer new questions = "low yield"
 QUESTION_LOW_YIELD_LIMIT=2   # consecutive low-yield runs before mastery
-QUESTION_HARD_CAP=300               # absolute cost ceiling per (chapter,type,difficulty)
-QUESTION_FAILED_COOLDOWN_MS=120000  # auto-recover failed jobs after 2 min (was: permanent death)
+QUESTION_HARD_CAP=300        # absolute cost ceiling per (chapter,type,difficulty)
 ```
+The failed-job cooldown (2 min), the retry cap (3 failures, then 6 hours), the
+heartbeat (every 30 s, stale after 90 s) and the 30-minute takeover are fixed in
+code, not env settings.
 AI service `.env`:
 ```env
 QG_CANDIDATE_POOL=200        # chapter chunks considered per generation
@@ -146,10 +187,10 @@ Structured logging (Winston) now covers the full generation lifecycle — every 
 
 - A chapter's source content is finite; past ~100–150 the LLM only produces
   reworded duplicates. Re-drilling those is weak learning (recognition, not recall).
-- The students who hit the wall are the top 1–5% most engaged — highest LTV and
-  your advocates. Handle the moment as an **achievement**, not an error.
+- The students who hit the wall are the most engaged ones. Handle the moment as
+  an **achievement**, not an error.
 - A celebration + clear next step deepens the loop (chapter → chapter → revision →
-  exam prep) and is a natural premium/upsell point — without burning LLM budget.
+  exam prep) without spending more AI calls.
 
 ---
 
@@ -158,7 +199,10 @@ Structured logging (Winston) now covers the full generation lifecycle — every 
 - Status read at correct envelope depth (the original storm bug).
 - `retry=true` no longer blocks the request on a synchronous AI call.
 - No duplicate concurrent generations (atomic claim + unique index).
-- Stuck/crashed jobs auto-restart after 5 min, guarded against double-restart.
+- Stuck/crashed jobs auto-restart (about 90 s after the last heartbeat; 5 min for a job without one), guarded against double-restart.
+- A job left `processing` for 30 min by a restart can be claimed again, so it cannot block its chapter.
+- A selection that fails 3 times in a row backs off for 6 hours instead of retrying every 2 min.
+- Duplicate stored questions are served once per session.
 - Network/axios timeout resumes **plain** polling (never retries → no storm).
 - Tab hidden pauses polling; unmount clears the timer.
 - Generation only ever reworded the first ~10 chunks → fixed by context rotation.

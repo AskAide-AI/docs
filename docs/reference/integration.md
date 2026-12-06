@@ -91,10 +91,10 @@ This document covers how the three services (Frontend, Backend, AI Service) inte
 | 1 | `src/modules/content/services/content.service.js` | `POST /v1/upload-document` | POST (FormData) | Chapter PDF ingestion | 30s |
 | 2 | `src/modules/content/services/content.service.js` | `POST /v1/delete-document` | POST (JSON) | Chapter deletion | 30s |
 | 3 | `src/modules/content/services/content.service.js` | `POST /v1/search-document` | POST (JSON) | RAG status check | 30s |
-| 4 | `src/modules/questions/services/questions.service.js` | `POST /v1/generate-questions` | POST (JSON) | AI question generation | 600s |
-| 5 | `src/modules/progress/controllers/topicProgress.controller.js` | `GET /v1/ai-insights/chapter` | GET | Chapter learning insights | 30s |
-| 6 | `src/modules/progress/controllers/topicProgress.controller.js` | `GET /v1/ai-insights/subject` | GET | Subject learning insights | 30s |
-| 7 | `src/modules/progress/controllers/topicProgress.controller.js` | `GET /v1/ai-insights/teacher/class` | GET | Teacher class insights | 30s |
+| 4 | `src/modules/questions/services/questions.service.js` | `POST /v1/generate-questions` | POST (JSON) | AI question generation | 240s |
+| 5 | `src/modules/progress/services/aiInsights.service.js` | `GET /v1/ai-insights/chapter` | GET | Chapter learning insights (cached, daily limit) | 30s |
+| 6 | `src/modules/progress/services/aiInsights.service.js` | `GET /v1/ai-insights/subject` | GET | Subject learning insights (cached, daily limit) | 30s |
+| 7 | `src/modules/progress/services/aiInsights.service.js` | `GET /v1/ai-insights/teacher/class` | GET | Teacher class insights (cached, daily limit) | 30s |
 | 8 | `src/modules/ai-assistant/services/ai-assistant.service.js` | `POST /v1/ai-agent` | POST (JSON) | Teacher AI content generation | 600s |
 | 9 | `src/modules/ai-assistant/services/ai-assistant.service.js` | `GET /v1/ai-agent/classes` | GET | Teacher accessible classes | 30s |
 | 10 | `src/modules/ai-assistant/services/ai-assistant.service.js` | `GET /v1/ai-agent/tasks` | GET | Available AI tasks | 30s |
@@ -285,7 +285,7 @@ Backend (questions.service.js)
   ├─ 3. Save generated questions to MongoDB
   ├─ 4. Return questions to Frontend
   │
-  │ Uses AbortController with 600s (10 min) timeout
+  │ Uses AbortController with a 240s (4 min) timeout
 ```
 
 ---
@@ -300,21 +300,26 @@ Frontend (Progress pages)
   ├─ GET /api/v1/topic-progress/ai-insights/teacher/class?subjectId=...
   │
   ▼
-Backend (topicProgress.controller.js)
+Backend (topicProgress.controller.js + aiInsights.service.js)
   │
-  ├─ GET {AI_ENDPOINT}/v1/ai-insights/chapter?chapter_id=X&user_id=Y
-  ├─ GET {AI_ENDPOINT}/v1/ai-insights/subject?subject_id=X&user_id=Y
-  ├─ GET {AI_ENDPOINT}/v1/ai-insights/teacher/class?teacher_id=X&subject_id=Y
+  ├─ 1. Cache lookup: chapter/subject insights are cached until the student's
+  │     progress there changes (max 1 day); teacher class insights for 3 hours.
+  │     A hit is returned without calling the AI Service (X-Insight-Cache: hit).
+  ├─ 2. Daily limit per user for fresh insights. Past it, the last insight is
+  │     returned again (X-Insight-Cache: stale), or 429 AI_DAILY_LIMIT if none.
+  │     Limits reset at midnight IST.
+  ├─ 3. On a miss, call the AI Service:
+  │     GET {AI_ENDPOINT}/v1/ai-insights/chapter?chapter_id=X&user_id=Y
+  │     GET {AI_ENDPOINT}/v1/ai-insights/subject?subject_id=X&user_id=Y
+  │     GET {AI_ENDPOINT}/v1/ai-insights/teacher/class?teacher_id=X&subject_id=Y
   │
-  │ Response:
-  │   {
-  │     "strengths": ["..."],
-  │     "weaknesses": ["..."],
-  │     "recommendations": ["..."],
-  │     "overall_mastery": 0.72
-  │   }
+  │ AI Service response (student insights speak to the student as "you"):
+  │   { "insight": "You are doing well on ... start Irrational numbers next." }
+  │   Teacher class: { "insight", "weak_topics", "students_needing_help",
+  │                    "total_students", "unstarted_chapters" }
   │
-  └─ Backend passes AI response directly to Frontend
+  └─ Backend passes the AI response to Frontend in `data`
+     (cache and counters: Redis when configured, otherwise process memory)
 ```
 
 ---
@@ -365,6 +370,8 @@ Backend (ai-assistant.service.js)
   ├─ Multi-turn: Frontend sends sessionId + responses to continue
   ├─ Session stored in Redis with 30-minute TTL
   ├─ Uses AbortController with 600s (10 min) timeout
+  ├─ Backend applies a daily per-teacher limit before calling the AI Service
+  │  (X-Daily-Limit / X-Daily-Remaining headers; 429 AI_DAILY_LIMIT past it; SuperAdmin exempt)
   └─ Returns parsed content (quiz questions, paper, notes, etc.)
 ```
 
@@ -395,7 +402,7 @@ These flows are entirely Backend-frontend with no AI involvement:
 | User Management | Profile CRUD, name change, verified email change (`/profile/name`, `/profile/email/*`), role assignment — Backend only |
 | Referrals & Challenges | Invite codes, referral rewards after 10 answers, challenge-a-friend links played without login (`/referral/*`, `/challenges/*`) — Backend only |
 | Teacher Class Links | Create/close links, public join info, student join (`/teacher-classes/*`) — Backend only |
-| Notifications | In-app bell: list, unread count, mark read (`/notifications/*`), written by Backend services and a daily 5 pm IST job — Backend only |
+| Notifications | In-app bell: list, unread count, mark read (`/notifications/*`), written by Backend services and two daily IST jobs (5 pm gift and class reminders, 7 pm student comeback reminder) — Backend only |
 
 ---
 
@@ -443,7 +450,7 @@ AI Service (500/502/504)
   │
   ▼
 Backend catches:
-  │  ├─ AI_TIMEOUT (AbortError after 600s) → throws AppError 504
+  │  ├─ AI_TIMEOUT (AbortError after the call's timeout: 240s for question generation, 600s for the teacher assistant) → throws AppError 504
   │  ├─ AI_SERVICE_ERROR (non-200 response) → throws AppError 502
   │  ├─ AI_ERROR (network/fetch failure) → throws AppError 500
   │  └─ AI_NOT_CONFIGURED (missing env var) → throws AppError 503
@@ -508,7 +515,7 @@ class ContentError extends AppError {
 | `/v1/upload-document` | 30s | Default `fetch()` timeout |
 | `/v1/delete-document` | 30s | Default `fetch()` timeout |
 | `/v1/search-document` | 30s | Default `fetch()` timeout |
-| `/v1/generate-questions` | 600s (10 min) | `AbortController` with `setTimeout` |
+| `/v1/generate-questions` | 240s (4 min) | `AbortController` with `setTimeout` |
 | `/v1/ai-insights/*` | 30s | Default `fetch()` timeout |
 | `/v1/ai-agent` | 600s (10 min) | `AbortController` with `setTimeout` |
 | `/v1/ai-agent/classes` | 30s | Default `fetch()` timeout |
@@ -519,7 +526,7 @@ class ContentError extends AppError {
 ### 6.2 Timeout Implementation Pattern
 
 ```javascript
-// Used in questions.service.js and ai-assistant.service.js
+// Pattern used for the long AI calls (600 s in ai-assistant.service.js, 240 s for question generation)
 const controller = new AbortController();
 const timeoutId = setTimeout(() => controller.abort(), 600000); // 10 minutes
 
@@ -564,7 +571,7 @@ try {
 | Document Metadata | AI Service (MongoDB) | AI creates on upload |
 | Topics (extracted) | Backend (MongoDB) | Upserted from AI response `topic_keys` |
 | AI Session State | AI Service (Redis) | 30-min TTL, teacher assistant only |
-| LLM Insights | AI Service (computed) | Real-time generation, not persisted |
+| LLM Insights | AI Service (computed), Backend (cache) | Generated on demand by the AI Service; the Backend caches the text for a while (Redis or memory) but it is not stored in MongoDB |
 
 ### 7.2 Consistency Strategies
 
@@ -580,9 +587,9 @@ try {
 2. Backend deletes Chapter + ChapterTopics from MongoDB
 3. Uses `Promise.allSettled` — AI deletion failure does not prevent MongoDB cleanup
 
-**Real-Time Generation (Insights):**
-- AI Service computes insights from student progress data passed by Backend
-- Response is ephemeral — not stored in any database
+**On-Demand Generation (Insights):**
+- AI Service computes insights from student progress data in MongoDB
+- The Backend caches the response (see 3.5) and enforces a daily limit per user; nothing is stored in MongoDB
 - Frontend displays directly from API response
 
 ---
@@ -703,7 +710,7 @@ export interface NewAIResponse {
 | Symptom | Likely Cause | Solution |
 |---|---|---|
 | `AI_NOT_CONFIGURED` error | Missing `AI_ENDPOINT` in Backend `.env` | Add `AI_ENDPOINT=http://localhost:8000` to Backend `.env` |
-| `AI_TIMEOUT` (504) | AI Service took > 600s | Check AI Service logs; increase timeout if needed |
+| `AI_TIMEOUT` (504) | AI Service took longer than the call's timeout (240s question generation, 600s teacher assistant) | Check AI Service logs; increase timeout if needed |
 | `AI_SERVICE_ERROR` (502) | AI Service returned non-200 | Check AI Service logs for exception |
 | Chapter upload succeeds but no embeddings | AI processing failed silently | Check AI Service logs; poll `/v1/upload-status/{task_id}` |
 | `fetch failed` network error | AI Service not running or wrong port | Verify AI Service is running on port 8000; check firewall |

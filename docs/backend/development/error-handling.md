@@ -6,7 +6,7 @@ sidebar_position: 380
 
 # AskAide AI - Error Handling
 
-**Last Updated:** 2026-10-10
+**Last Updated:** 2026-12-06
 
 ---
 
@@ -18,9 +18,11 @@ All API errors follow this structure:
 {
   "success": false,
   "message": "Human-readable error message",
-  "error": "Technical details (dev mode only)"
+  "code": "MACHINE_READABLE_CODE"
 }
 ```
+
+`code` is a stable string the frontend can branch on (for example `NOT_SECTION_TEACHER`). An error the server did not expect is answered with a generic `500` (`INTERNAL_ERROR`): stack traces, database text and paths stay in the server log and are never sent to the client, in any environment.
 
 ---
 
@@ -32,11 +34,11 @@ All API errors follow this structure:
 | `201` | Created | Successful POST (resource created) |
 | `400` | Bad Request | Validation errors, missing fields |
 | `401` | Unauthorized | Missing or invalid JWT token |
-| `403` | Forbidden | Valid auth but insufficient permissions, or a feature not unlocked yet (e.g., class report before 10 students practised) |
+| `403` | Forbidden | Valid auth but insufficient permissions, or a feature not unlocked yet (e.g., class report before 10 students practised); a cookie-signed request from an untrusted origin (`CSRF_ORIGIN`) |
 | `404` | Not Found | Resource doesn't exist |
 | `409` | Conflict | Duplicate resource (e.g., email exists), or a challenge attempt already claimed by another account |
 | `410` | Gone | A teacher class link that has been turned off |
-| `429` | Too Many Requests | Rate limit exceeded |
+| `429` | Too Many Requests | Rate limit exceeded, or a daily AI limit reached (`AI_DAILY_LIMIT`) |
 | `500` | Internal Server Error | Unexpected server errors |
 | `502` | Bad Gateway | AI Service returned an error (proxied via AppError) |
 | `504` | Gateway Timeout | AI Service did not respond within timeout (AbortController) |
@@ -104,6 +106,26 @@ All API errors follow this structure:
 }
 ```
 
+A per-user daily AI limit (teacher AI generations, AI insights) answers `429` with `code: "AI_DAILY_LIMIT"` and a message saying when it resets (midnight IST). Teacher generation routes also send `X-Daily-Limit` and `X-Daily-Remaining` headers.
+
+### Codes added in late 2026
+
+| Code | Status | Meaning |
+|------|--------|---------|
+| `CSRF_ORIGIN` | 403 | A state-changing request signed in by cookie only, from an origin that is not on the allowlist |
+| `VERIFY_LINK_INVALID` | 400 | The email confirmation link expired or was already used |
+| `NOT_SECTION_TEACHER` | 403 | Attendance or marks written by a teacher who is not this section's class teacher, timetabled teacher or substitute; the message names who can |
+| `WRONG_CLASS` | 400 | A fee structure billed to a student of another class, or one with no section |
+| `CLASS_REQUIRED` / `CLASS_NOT_FOUND` | 400 / 404 | A fee structure created without a class, or with an unknown one |
+| `ALREADY_PROMOTED` / `LATER_YEAR_PROMOTED` / `PLAN_CHANGED` | 409 | Year-end promotion already done for the year, a later year already promoted, or class lists changed since the preview (nothing written) |
+| `UNDO_TOO_LATE` / `ALREADY_UNDONE` | 409 | A promotion can be undone for 30 days, and once |
+| `BAD_ACADEMIC_YEAR` / `BAD_MEDIUM` | 400 | An academic year that is not two consecutive years, or a medium outside the UDISE+ list |
+| `NOT_A_SCHOOL_TEACHER` | 400 | A class teacher who is not a teacher of the section's school |
+| `ALERT_NOT_FOUND` | 404 | An absence message id that is not in the caller's school |
+| `INVALID_PHONE` | 400 | A feedback reply number that is not a 10-digit mobile number |
+| `NO_DAILY_CHALLENGE` / `NO_VALID_ANSWERS` | 404 / 400 | Completing a daily challenge that does not exist, or with no valid answer |
+| `DEMO_NOT_READY` | 503 | The demo school is being rebuilt or repaired |
+
 ---
 
 ## Current Error Handling Implementation
@@ -122,21 +144,22 @@ proxyAiService(url, options, timeoutMs)
 // parse { detail } from the AI Service error body. Throws AppError
 // with status 502 (AI_SERVICE_ERROR) or 504 (AI_TIMEOUT).
 ```
-These are used by `content.service.js` (AI Service calls with 120s timeout for uploads) and `topicProgress.controller.js` (AI insights calls).
+These are used by `content.service.js` (AI Service calls with 120s timeout for uploads) and `aiInsights.service.js` (AI insights calls, which sit behind a cache and a daily limit).
 
 ### 1. `AppError` Custom Class
 Located in `src/shared/middleware/errorHandler.js`:
 ```javascript
 class AppError extends Error {
-  constructor(message, statusCode) {
+  constructor(message, statusCode = 500, code = 'INTERNAL_ERROR') {
     super(message);
     this.statusCode = statusCode;
+    this.code = code;
     this.isOperational = true;
   }
 }
 
 // Usage
-throw new AppError('Chapter not found', 404);
+throw new AppError('Chapter not found', 404, 'CHAPTER_NOT_FOUND');
 ```
 
 ### 2. `asyncHandler` Wrapper
@@ -158,16 +181,11 @@ router.get('/:id', asyncHandler(async (req, res) => {
 Registered last in `index.js` middleware chain:
 ```javascript
 const errorHandler = (err, req, res, next) => {
-  const statusCode = err.statusCode || 500;
-  const message = err.isOperational 
-    ? err.message 
-    : 'Internal server error';
-  
-  res.status(statusCode).json({
-    success: false,
-    message,
-    ...(process.env.NODE_ENV === 'development' && { stack: err.stack, error: err.message })
-  });
+  // Logs the error with its stack, then maps known cases:
+  // Mongoose ValidationError -> 400, CastError -> 400, duplicate key -> 409,
+  // JWT errors -> 401, any error with a numeric statusCode -> that status.
+  // Anything else becomes a generic 500 with no internals in the body.
+  res.status(statusCode).json({ success: false, message, code });
 };
 ```
 
@@ -187,7 +205,8 @@ sendSuccess(res, message, data, statusCode);
 // Thrown when: findById('invalid-id')
 {
   "success": false,
-  "message": "Invalid ID format"
+  "message": "Invalid id",
+  "code": "INVALID_ID"
 }
 ```
 
@@ -206,7 +225,8 @@ sendSuccess(res, message, data, statusCode);
 // Thrown when: unique constraint violated
 {
   "success": false,
-  "message": "Duplicate field value"
+  "message": "Duplicate value for field: email",
+  "code": "DUPLICATE_KEY"
 }
 ```
 
@@ -220,6 +240,8 @@ sendSuccess(res, message, data, statusCode);
 - API logs buffered via `apiLogBuffer.js` and flushed on shutdown (SIGTERM/SIGINT)
 - Correlation IDs tracked per request via `requestContext.js`
 - Log files stored in `logs/` directory
+
+A request that arrives with MongoDB operator keys (`$ne`, `$where` and so on) in its body, query or params is logged as a warning with the removed key paths (never the values), and the keys are stripped before the request reaches a controller. OTP mail logs do not carry the email address.
 
 ### Recommendations
 1. **Exclude sensitive data** (passwords, tokens) from logs

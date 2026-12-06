@@ -7,7 +7,7 @@ sidebar_position: 160
 # Styling Guide
 
 > Styling approach and guidelines for the AskAideAI frontend.
-> Last Updated: November 18, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -25,18 +25,23 @@ sidebar_position: 160
 **File:** `tailwind.config.js`
 
 ```javascript
-/** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
-  darkMode: 'class',
+  // No `dark:` variant: themes are `data-theme` + CSS tokens.
+  darkMode: ['variant', '&:not(*)'],
   theme: {
-    extend: {},
+    // The palette is LOCKED to theme tokens.
+    colors: {
+      transparent: 'transparent', current: 'currentColor', inherit: 'inherit',
+      page: 'var(--bg-primary)', surface: 'var(--bg-card)', ink: 'var(--text-primary)',
+      muted: 'var(--text-muted)', hair: 'var(--border-color)', accent: 'var(--accent)',
+    },
+    extend: { /* fonts, radii and shadows point at tokens; see below */ },
   },
-  plugins: [],
 };
 ```
 
-> **Note:** The current config uses Tailwind defaults. Custom theme extensions can be added as needed.
+> **The Tailwind palette is locked (since 2026-11-23).** Classes such as `bg-blue-500`, `text-gray-600` and `bg-white` do not exist, so a colour a theme cannot reach cannot be written. The `dark:` variant never matches, and lint bans it and any hard-coded colour. Need a colour? Add a token to every file in `src/styles/themes/` and use `bg-[var(--token)]`. Fonts, radii and shadows in the config also point at tokens in `src/styles/tokens.css` (`font-display`, `font-body`, `font-mono`, `font-brand` for the logo only), so a theme can override them.
 
 ---
 
@@ -44,29 +49,27 @@ export default {
 
 ### CSS Custom Properties (Design Tokens)
 
-The app uses CSS custom properties defined in `/src/index.css` for all colors. This enables proper dark mode support.
+The app uses CSS custom properties for all colors. Each theme sets them in its own file, `src/styles/themes/<id>.css`, under `:root[data-theme="<id>"]`; the same token names exist in every theme, so a screen written with tokens works in all of them.
 
-**NEVER hardcode Tailwind color classes** (`bg-blue-500`, `text-gray-800`, `bg-violet-500`, etc.). Always use CSS variables.
+**Never hard-code a colour.** The default Tailwind colour classes (`bg-blue-500`, `text-gray-800`, `bg-violet-500`, etc.) have been removed from the config and a hard-coded colour is a lint error. Always use CSS variables.
 
-#### Light Mode (`:root`)
-| Token | Value | Usage |
-|-------|-------|-------|
-| `--bg-primary` | `#F4F1EA` | Page background (warm parchment) |
-| `--bg-card` | `#FFFFFF` | Card backgrounds |
-| `--bg-secondary` | `#F0EDE5` | Secondary surfaces |
-| `--accent` | `#2E5D4F` | Primary actions, links, brand color (deep green) |
-| `--accent-light` | rgba accent at 10% | Accent backgrounds, hover states |
-| `--text-primary` | `#1A1D1A` | Primary text |
-| `--text-secondary` | `#4A4F4A` | Secondary text |
-| `--text-muted` | `#8A8F8A` | Muted text, placeholders |
-| `--border-color` | `#E0DDD5` | Borders, dividers |
-| `--danger` | `#DC2626` | Error/danger states |
-| `--color-success` | `#16A34A` | Success states |
-| `--color-warning` | `#D97706` | Warning states |
-| `--color-info` | `#2563EB` | Info states |
+#### Core tokens by theme
+| Token | Light | Dark | Notebook | Usage |
+|-------|-------|------|----------|-------|
+| `--bg-primary` | `#F4F1EA` | `#14140F` | `#F7F8F3` | Page background (painted by `body`) |
+| `--bg-card` | `#FBF9F3` | `#211F1A` | `#FFFFFF` | Card backgrounds |
+| `--bg-secondary` | `#EDEAE0` | `#1C1C17` | `#EEF0E9` | Secondary surfaces |
+| `--accent` | `#2E5D4F` (deep green) | `#8FBFA8` | `#1F47A8` (blue pen) | Primary actions, links, brand colour |
+| `--text-primary` | `#1A1D1A` | `#F1EEDF` | `#18202F` | Primary text |
+| `--text-secondary` | `#3D4039` | `#CCC9B4` | `#364056` | Secondary text |
+| `--text-muted` | `#6B6A62` | `#96938A` | `#5B6475` | Muted text, placeholders |
+| `--border-color` | `#D9D4C7` | `#2A2A22` | `#D5DAE2` | Borders, dividers |
+| `--danger` | `#A34A3C` | `#D88A7A` | `#C62828` | Error/danger states |
+| `--color-success` | `#146C34` | `#4ade80` | `#1B7A3D` | Success states (right answers are green in every theme) |
+| `--color-warning` | `#d97706` | `#fbbf24` | `#D97706` | Warning states |
+| `--color-info` | `#2563eb` | `#60a5fa` | `#2563EB` | Info states |
 
-#### Dark Mode (`:root.dark`)
-All tokens shift to dark equivalents. The accent becomes `#8FBFA8` (lighter green).
+Other tokens (accent tints, overlays, on-accent text, brand colours, printed-paper colours) follow the same names in each theme file; a test fails if a theme misses one or a text and background pair drops below a 4.5:1 contrast ratio. Printed pieces (question papers, certificates, school documents) use fixed tokens that are identical in every theme.
 
 ### Usage Examples
 
@@ -82,13 +85,13 @@ All tokens shift to dark equivalents. The accent becomes `#8FBFA8` (lighter gree
 
 <span style={{ color: 'var(--danger)' }}>Error message</span>
 
-// ❌ Wrong — hardcoded Tailwind colors (breaks dark mode)
+// ❌ Wrong — hard-coded colours (not in the palette, and a lint error)
 <div className="bg-white text-gray-800">Content</div>
 <button className="bg-blue-500 text-white">Action</button>
 ```
 
 ### Semantic Color Mapping
-| Was (Hardcoded) | Now (CSS Variable) |
+| Old hard-coded class | Use instead (CSS variable) |
 |----------------|-------------------|
 | `bg-white` | `bg-[var(--bg-card)]` or inline `var(--bg-card)` |
 | `bg-gray-50` | `bg-[var(--bg-secondary)]` |
@@ -107,11 +110,17 @@ All tokens shift to dark equivalents. The accent becomes `#8FBFA8` (lighter gree
 ### Font Family
 | Role | Family | Tailwind class | JS constant (`src/constants/fonts.js`) |
 |------|--------|----------------|------------------------------|
-| Display / headings | Fraunces | `font-display`, `font-serif` | `serif` |
+| Display / headings | Fraunces (Notebook: Kalam, handwriting) | `font-display`, `font-serif` | `serif` |
 | Body | Inter Tight | `font-body`, `font-sans` (default) | `sans` |
 | Labels, numbers | JetBrains Mono | `font-mono` | `mono` |
+| AskAide logo only | Fraunces in every theme | `font-brand` | `brand` |
 
 The fonts are **self-hosted** variable `woff2` files in `public/fonts/` (Fontsource builds, OFL licences in `public/fonts/LICENSES.txt`). `index.html` declares them with `@font-face` and preloads the four latin files, so first visits paint in the final font with no re-draw. The latin-ext files load only when a page uses those glyphs (for example the rupee sign). Don't add a Google Fonts `<link>`: it brings back the late font swap and layout shift.
+
+The font stacks are theme tokens (`--font-display`, `--font-body`, `--font-mono`, `--font-brand` in `src/styles/tokens.css`), and a theme file may override them. **Never write a font name in a component**: use the Tailwind class, the JS constant or `var(--font-*)` (lint: `local/no-font-literal`). Notebook's headings use Kalam (a handwriting font with Latin and Devanagari, OFL licence), which is self-hosted, not preloaded and left out of the offline cache, so only a browser that shows Notebook headings downloads it. Printed pieces keep fixed fonts.
+
+### Text size and touch targets
+The smallest text is `--text-floor` (12 px; `text-xs`), and small buttons have a 44 px touch area. A lint warning flags text under 12 px and a test stops the count from growing.
 
 ### Font Sizes
 | Element | Class | Size |
@@ -169,144 +178,92 @@ Design for 320px wide screens too, and check 320, 360, 375 and 412px. The app ro
 
 ## Common Patterns
 
-### Card Component
+Build screens from the shared components in `src/components/ui` (see the [Component Library](./component-library.md)) instead of styling raw elements. Lint reports a raw `<button>`, `<input>`, `<select>` or `<textarea>` as an error outside `components/ui`. Their looks come from `src/styles/components.css`, as tokens a theme can override, so they work in every theme.
+
+### Card and Buttons
 ```jsx
-<div className="
-  bg-white 
-  rounded-lg 
-  shadow-md 
-  p-6 
-  hover:shadow-lg 
-  transition-shadow
-">
+import { Button, Card } from '../ui';
+
+<Card>
   {/* Card content */}
-</div>
+  <Button>Save</Button>                          {/* primary */}
+  <Button variant="secondary">Cancel</Button>
+  <Button variant="danger">Delete</Button>
+  <Button loading={saving}>Send</Button>         {/* spinner, ignores a second click */}
+</Card>
 ```
-
-### Button Styles
-```jsx
-// Primary Button
-<button className="
-  px-4 py-2 
-  bg-blue-500 hover:bg-blue-600 
-  text-white font-medium 
-  rounded-lg 
-  transition-colors
-  disabled:opacity-50 disabled:cursor-not-allowed
-">
-  Click Me
-</button>
-
-// Secondary Button
-<button className="
-  px-4 py-2 
-  bg-gray-200 hover:bg-gray-300 
-  text-gray-800 
-  rounded-lg 
-  transition-colors
-">
-  Cancel
-</button>
-
-// Danger Button
-<button className="
-  px-4 py-2 
-  bg-red-500 hover:bg-red-600 
-  text-white 
-  rounded-lg 
-  transition-colors
-">
-  Delete
-</button>
-```
+`className` on these components is for layout (margin, width), never colours. Buttons of size `md` and `lg` are at least 44 px tall.
 
 ### Form Input
 ```jsx
-<input
-  type="text"
-  className="
-    w-full 
-    px-4 py-2 
-    border border-gray-300 
-    rounded-lg 
-    focus:outline-none 
-    focus:ring-2 
-    focus:ring-blue-500 
-    focus:border-transparent
-  "
-  placeholder="Enter text..."
-/>
+import { Field, Input } from '../ui';
+
+<Field label="School name" error={errors.school}>
+  <Input placeholder="Enter text..." {...register('school')} />
+</Field>
+```
+`Field` adds the label, hint and error text (with a red border on the control), and forms list every missing field at once and focus the first.
+
+### Tokens in your own markup
+When no component fits, use tokens, either inline or as arbitrary values:
+```jsx
+<span className="text-sm text-[var(--danger)]">Error message here</span>
+<div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-card shadow-card p-6">…</div>
 ```
 
-### Error State Input
-```jsx
-<input
-  type="text"
-  className="
-    w-full 
-    px-4 py-2 
-    border border-red-500 
-    rounded-lg 
-    focus:outline-none 
-    focus:ring-2 
-    focus:ring-red-500
-  "
-/>
-<span className="text-red-500 text-sm mt-1">
-  Error message here
-</span>
-```
+### Page background
+`body` paints the page: `--bg-primary` plus `--page-pattern` (`none` in Light and Dark, ruled paper in Notebook). A page root paints **no background** (it sits inside a padded wrapper, so a pattern painted there would start 16 px in and `body` would paint a second copy beside it). Use the `.page-surface` class only for something that covers the page, such as a `fixed inset-0` overlay; small inner boxes keep `bg-[var(--bg-primary)]`. Lint: `local/page-surface`.
 
 ---
 
-## Dark Mode
+## Themes and Dark Mode
 
-Dark mode is **already implemented** via the `ThemeContext` provider.
+Dark mode is one of three themes (Light, Dark and Notebook), chosen with the `ThemeContext` provider in `src/contexts/ThemeContext.jsx`.
 
 ### How It Works
-- `ThemeContext` toggles `.dark` / `.light` class on `<html>`
-- CSS custom properties in `:root.dark` override light mode tokens
-- All components use CSS variables → automatic dark mode support
-- Persisted in `localStorage`
+- `ThemeContext` puts the chosen theme on `<html data-theme="…">` and sets the browser-bar colour; there is no `.dark` / `.light` class any more
+- The tokens in `src/styles/themes/<id>.css` override each other per theme
+- All components use CSS variables, so every theme works without per-theme code
+- Persisted in `localStorage`; a pre-paint script in `index.html` applies it before first paint
 
 ### Rules
-1. **Never use hardcoded Tailwind colors** — they don't adapt to dark mode
-2. **Always use CSS variables** — `var(--accent)`, `var(--bg-card)`, etc.
-3. **Use inline `style` for CSS variables** when Tailwind doesn't have the class:
-   ```jsx
-   <div style={{ backgroundColor: 'var(--bg-card)', color: 'var(--text-primary)' }}>
-   ```
-4. **Use Tailwind for layout, spacing, typography** — these don't need dark mode variants
+1. **Never hard-code a colour or a font**: lint fails on both
+2. **Always use CSS variables**: `var(--accent)`, `var(--bg-card)`, `var(--font-display)`, etc.
+3. **Use inline `style` or `bg-[var(--token)]`** when Tailwind has no class for a token
+4. **Use Tailwind for layout, spacing and typography**: those don't need theme variants
+5. On prerendered pages, do not branch on the theme in JavaScript for a toggle (it breaks hydration): use `NextThemeIcon` and `NextThemeLabel` from `src/theme/NextThemeHint.jsx`. Libraries that need real colour strings (the tour, charts) use `useThemeTokens()`
 
 ### Themes
 
-The list of themes lives in one place, `src/theme/themes.js` (currently Light and Dark). Settings, every theme toggle, `ThemeContext` and the pre-paint script in `index.html` all follow it. Each theme has one CSS file, `src/styles/themes/<id>.css`, that sets the colour tokens under `:root[data-theme="<id>"]`. Adding a theme means adding an entry to the list and one CSS file; a test fails if the two disagree, a token is missing, or a text and background pair drops below a 4.5:1 contrast ratio. Non-colour tokens (radius, shadow, font stacks) live in `src/styles/tokens.css`, and component tokens in `src/styles/components.css`.
+The list of themes lives in one place, `src/theme/themes.js` (currently **Light, Dark and Notebook**). Settings, every theme toggle, `ThemeContext` and the pre-paint script in `index.html` all follow it. Each theme has one CSS file, `src/styles/themes/<id>.css`, that sets the colour tokens under `:root[data-theme="<id>"]`. Adding a theme means adding an entry to the list and one CSS file; a test fails if the two disagree, a token is missing, or a text and background pair drops below a 4.5:1 contrast ratio. Non-colour tokens (radius, shadow, font stacks) live in `src/styles/tokens.css`, and component tokens in `src/styles/components.css`. A theme file may override any key defined in `tokens.css`, and the page background through `--page-pattern`.
 
-### Checking Dark Mode
-When building a component, always test in both light and dark mode. If you see white text on white background or colors that look wrong, you're using hardcoded Tailwind classes instead of CSS variables.
+**Notebook** (added 2026-11-25) is a school copy: white paper, blue-pen accent, red for mistakes, highlighter yellow as the second colour (a fill, never text) and right answers still green. It paints faint blue rules every 32 px and one red margin line behind the page (the line sits 10 px from the left edge on phones, 24 px from 768 px and 48 px from 1280 px, and is dropped when printing), and uses Kalam for headings. The one-tap toggle goes Light, Dark, Notebook.
+
+### Checking Themes
+When building a component, check it in all three themes (`npm run smoke:theme` walks every theme on the public pages). If you see white text on a white background or colours that look wrong, a colour came from outside the tokens.
 
 ---
 
 ## ~~Material UI Integration~~ (Removed)
 
-MUI has been fully removed. Use Tailwind equivalents instead:
+MUI has been fully removed. Use the shared components instead:
 
-| Was MUI | Now Tailwind |
-|---------|-------------|
-| `<Button variant="contained">` | `<button className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg">` |
-| `<TextField label="...">` | `<input className="w-full px-3 py-2 border border-slate-300 rounded-lg ...">` |
-| `<CircularProgress>` | Inline SVG spinner with `animate-spin` |
-| `<Alert severity="error">` | `<div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">` |
-| `<Chip label="...">` | `<span className="px-2 py-0.5 text-xs rounded-full bg-purple-50 text-purple-700">` |
-| `<Checkbox>` | `<input type="checkbox" className="accent-blue-600">` + `useRef` for indeterminate |
+| Was MUI | Now |
+|---------|-----|
+| `<Button variant="contained">` | `<Button>` from `components/ui` |
+| `<TextField label="...">` | `<Field label="..."><Input /></Field>` |
+| `<CircularProgress>` | `<Spinner />` |
+| `<Alert severity="error">` | A box styled with `--danger`, `--danger-bg` tokens |
+| `<Chip label="...">` | `<Badge>` |
+| `<Checkbox>` | `<Checkbox />` |
 
 ---
 
 ## Global Styles
 
-**File:** `/src/index.css`
+**Files:** `/src/index.css`, `/src/styles/tokens.css`, `/src/styles/components.css`, `/src/styles/themes/*.css`
 
-Contains:
+`index.css` contains:
 - Tailwind directives (`@tailwind base/components/utilities`)
 - Global resets
 - Custom utility classes
@@ -353,7 +310,8 @@ Contains:
 - [ ] Loading states styled
 - [ ] Error states styled
 - [ ] Disabled states styled
-- [ ] Dark mode support (verify with CSS variables)
+- [ ] Works in all three themes (colours from CSS variables only)
+- [ ] Text at least 12 px and touch targets at least 44 px
 - [ ] Accessible color contrast (WCAG AA)
 
 ---

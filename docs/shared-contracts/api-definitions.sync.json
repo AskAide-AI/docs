@@ -1,7 +1,7 @@
 {
   "generator": "scripts/sync-contracts.mjs",
   "source": "../../../shared-contracts/api-definitions.md",
-  "sourceHash": "3fa243e819ad619e8abe21cd5c2b650644a4c604b4ee381526fc121b03f4abe6",
-  "sourceBytes": 64594,
-  "syncedAt": "2026-11-17T19:47:20.361Z"
+  "sourceHash": "e5203fc32f9b9fccd7647beed0951826c15fbf670c9689aa4ddf6be3a65656dc",
+  "sourceBytes": 75371,
+  "syncedAt": "2026-12-06T07:26:40.680Z"
 }

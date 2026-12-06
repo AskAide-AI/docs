@@ -309,6 +309,9 @@ The app opens at **http://localhost:5173**.
 | `FRONTEND_URL` | Yes | — | Base URL of the web app, used for links inside emails (unsubscribe, password reset) and for invite (`/signup?ref=`), challenge (`/c/:code`) and class-join (`/join/:code`) links |
 | `GOOGLE_CLIENT_ID` | For Google sign-in | — | Google OAuth Web client ID used to verify Google ID tokens (Google login and Google signup, including teacher signup) |
 | `NODE_ENV` | No | `development` | `development` or `production` |
+| `REDIS_URL` | No | — | Redis connection string for the AI insight cache and daily AI-limit counters. Without it the Backend keeps them in process memory |
+| `AI_INSIGHTS_DAILY_LIMIT`, `AI_TEACHER_INSIGHTS_DAILY_LIMIT`, `AI_AGENT_DAILY_LIMIT` | No | `20`, `30`, `40` | Daily AI limits per user (student insights, teacher class insights, teacher assistant). They reset at midnight IST |
+| `COOKIE_SAMESITE`, `COOKIE_DOMAIN`, `COOKIE_SECURE` | No | `lax`, unset, on in production | Settings for the httpOnly auth cookies (`aa_at`, `aa_rt`) the Backend sets at login |
 
 ### AI Service (.env)
 
@@ -317,7 +320,7 @@ The app opens at **http://localhost:5173**.
 | `LLM_PROVIDER` | Yes | — | **Default** LLM: `openrouter`, `openai`, `gemini`, or `anthropic`. A SuperAdmin can switch the live provider/model from /admin → AI System without a restart; this value is used whenever no choice is saved |
 | `LLM_TEST_TIMEOUT` | No | `90` | Cap in seconds for the AI System model test / activate checks |
 | `LLM_SETTINGS_SCOPE` | No | per deployment | Scope of the saved LLM choice (defaults to the deployment's service ID, else `local-<ENVIRONMENT>`), so local dev never changes a deployed service's model |
-| `EMBEDDING_PROVIDERS` | Yes | — | Comma-separated: `ollama`, `external`, `openai`, `google` |
+| `EMBEDDING_PROVIDERS` | No | `ollama,google` | Comma-separated chain tried in order: `ollama`, `external`, `openai`, `google` |
 | `QDRANT_HOST` | Yes | — | Qdrant host (e.g. `http://localhost`) |
 | `QDRANT_PORT` | No | `6333` | Qdrant HTTP port |
 | `QDRANT_API_KEY` | No | — | Qdrant API key (for Qdrant Cloud) |
@@ -330,6 +333,7 @@ The app opens at **http://localhost:5173**.
 | `ANTHROPIC_API_KEY` | Conditional | — | Required if `LLM_PROVIDER=anthropic` |
 | `OPENROUTER_API_KEY` | Conditional | — | Required if `LLM_PROVIDER=openrouter` |
 | `OLLAMA_BASE_URL` | No | `http://localhost:11434` | Ollama server URL |
+| `WARM_HEAVY_SINGLETONS` | No | `true` | Build the embedding, Qdrant and question-generation objects in the background at startup. Set `false` to keep them lazy on a very small instance |
 
 A provider only appears as usable in the AI System tab when its API key variable is set; keys are never stored in the database or shown in the UI.
 

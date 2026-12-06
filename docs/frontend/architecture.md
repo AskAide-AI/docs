@@ -14,13 +14,14 @@ All routes use `React.lazy()` for code splitting. Three tiers:
 | Path | Component |
 |------|-----------|
 | `/` | Landing |
-| `/login`, `/signup` | Auth |
+| `/login`, `/signup`, `/verify-email/:token` | Auth |
 | `/try`, `/free-paper-generator` | Lead gen |
 | `/about`, `/pricing`, `/how-it-works` | Company pages |
 | `/blog`, `/blog/:slug` | Blog |
 | `/for-schools` | Schools |
 | `/feedback` | Engagement |
 | `/class/:classId` (+ `/subject/:subjectId`, `/chapter/:chapterId`) | SEO curriculum pages |
+| `/cbse-previous-year-question-papers` (+ `/:classSlug`, `/:classSlug/:subjectSlug`) | CBSE previous-year papers |
 | `/c/:code` | Challenge a friend (no login) |
 | `/join/:code` | Join a teacher's class |
 | `/student/:userId` | Public profile |
@@ -44,7 +45,7 @@ All routes use `React.lazy()` for code splitting. Three tiers:
 | `/teacher/*` (incl. `/teacher/classes`) | SuperAdmin, Teacher |
 | `/principal/*` | SuperAdmin, Principal |
 | `/parent/*` | SuperAdmin, Parent |
-| `/school-ops/*`, `/print/*` (some screens narrower; receipt and report-card prints also allow Parent) | SuperAdmin, Principal, Teacher |
+| `/school-ops/*`, `/print/*` (some screens narrower, such as promotion, import and logins for Principal and SuperAdmin; receipt and report-card prints also allow Parent) | SuperAdmin, Principal, Teacher |
 | `/question-paper/*` | SuperAdmin, Teacher |
 
 Signed-in pages also set their own tab title (`<Page> | AskAide`) from `APP_TITLES` in `App.jsx`.
@@ -53,7 +54,7 @@ Signed-in pages also set their own tab title (`<Page> | AskAide`) from `APP_TITL
 
 ### Axios Setup (`src/api/axios.js`)
 - Base URL: `VITE_API_URL` env variable
-- Request interceptor: auto-injects JWT from `localStorage`
+- Request interceptor: auto-injects JWT from `localStorage` (with the `VITE_AUTH_COOKIES` flag on, it sends credentials and the backend's httpOnly cookies carry the token instead)
 - Response interceptor: on a `tokenExpired` 401, refreshes the access token and retries. `refreshAccessToken()` runs one refresh at a time per tab and, through a Web Lock, across tabs. Any other 401 clears the tokens and sends the user to `/login`.
 - `authorizedFetch()`: `fetch` with the same refresh-and-retry, for calls axios can't make (the teacher AI stream, PDF downloads)
 - 30-second timeout

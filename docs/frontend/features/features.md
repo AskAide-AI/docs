@@ -7,7 +7,7 @@ sidebar_position: 70
 # Features
 
 > Complete list of all user-facing features in the AskAideAI frontend application.
-> Last Updated: November 18, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -15,7 +15,7 @@ sidebar_position: 70
 
 ### Login
 **Status:** ✅ Completed
-**Description:** Users can log in with email or username and password, or with Google, using JWT authentication. The 2-hour access token is refreshed automatically, once at a time across all open tabs (a Web Lock), so two tabs never log each other out. On session expiry, the system stores `auth:sessionExpired` + `auth:returnTo` flags in sessionStorage, redirects to `/login`, and shows a toast: "Your session expired. Please sign in again to continue." After login, the user is returned to their original destination. A Pixel Buddy mascot on this screen explains a failed sign-in and offers the next step (see Pixel Buddy below).
+**Description:** Users can log in with email or username and password, or with Google, using JWT authentication. The 2-hour access token is refreshed automatically, once at a time across all open tabs (a Web Lock), so two tabs never log each other out. On session expiry, the system stores `auth:sessionExpired` + `auth:returnTo` flags in sessionStorage, redirects to `/login`, and shows a toast: "Your session expired. Please sign in again to continue." After login, the user is returned to their original destination. **Keep me signed in** is real: unchecked, the sign-in ends when the browser is closed (the app notes a last-seen time every 30 seconds and drops the saved sign-in at the next start if it is older than 3 minutes); checked, nothing changes. Google's sign-in script is loaded only on the screens that show a Google button (login, signup, join, challenge), not for every visitor. With the `VITE_AUTH_COOKIES=true` flag the tokens stay in the backend's httpOnly cookies and the browser keeps only a placeholder; the flag is off by default and is meant for when the API is served from the app's own site. A Pixel Buddy mascot on this screen explains a failed sign-in and offers the next step (see Pixel Buddy below).
 **Pages:** /login
 **Components:** 
 - `Login.jsx`
@@ -25,7 +25,7 @@ sidebar_position: 70
 - POST `/authenticate/login`
 - POST `/authenticate/google`
 - POST `/authenticate/refresh`
-**Added:** Initial release
+**Added:** Initial release. Keep me signed in and the cookie flag added November 2026.
 
 ---
 
@@ -45,15 +45,17 @@ sidebar_position: 70
 
 ### User Registration
 **Status:** ✅ Completed
-**Description:** New users sign up with name, email and password, or with Google, and are signed in straight away. The password needs 8+ characters with at least one letter and one number. `/signup?role=teacher` creates a free teacher account (email or Google) that lands on `/teacher`. A friend's invite code and UTM tags from the first visit are sent with both email and Google signup.
-**Pages:** /signup
+**Description:** New users sign up with name, email and password, or with Google, and are signed in straight away. The password needs 8+ characters with at least one letter and one number. `/signup?role=teacher` creates a free teacher account (email or Google) that lands on `/teacher`. A friend's invite code and UTM tags from the first visit are sent with both email and Google signup. A new email signup gets a link by email: `/verify-email/:token` shows "Email confirmed" (or why the link did not work), and until then app pages show a slim banner with **Resend email** and a close button. Nothing is blocked while the banner shows, and older or imported accounts never see it.
+**Pages:** /signup, /verify-email/:token
 **Components:** 
 - `Signup.jsx`
 - `FitGoogleLogin.jsx`
+- `auth/ConfirmEmail.jsx`, `auth/EmailVerifyBanner.jsx`
 **API Dependencies:** 
 - POST `/authenticate/signup`
 - POST `/authenticate/google`
-**Added:** Initial release. Teacher self-signup added October 2026.
+- POST `/authenticate/verify-email-link`, POST `/authenticate/resend-verification`
+**Added:** Initial release. Teacher self-signup added October 2026. Email confirmation added November 2026.
 
 ---
 
@@ -105,7 +107,14 @@ sidebar_position: 70
 
 ### Question Practice
 **Status:** ✅ Completed
-**Description:** AI-generated questions with real-time feedback and explanations. Each answer is saved the moment it is given, so leaving mid-session loses nothing. There is no "leave session?" warning on tab or app switches; in-app navigation still asks to confirm. A session the student leaves without pressing End Session is still ended (a `keepalive` request when the tab closes). The practice tour starts after the first answer, not over the first question.
+**Description:** AI-generated questions with real-time feedback and explanations. Each answer is saved the moment it is given, so leaving mid-session loses nothing. There is no "leave session?" warning on tab or app switches; in-app navigation still asks to confirm. A session the student leaves without pressing End Session is still ended (a `keepalive` request when the tab closes). The practice tour starts after the first answer, not over the first question, and leaves the page undimmed so answers stay clickable.
+
+- **Marking:** multiple choice is compared exactly. A typed fill-in-the-blank answer ignores letter case, spaces, a hyphen between two letters, a trailing full stop and subscript or superscript digits, so `Oxygen` matches `oxygen` and `CO₂` matches `CO2`; other digits and a minus sign still have to match. The answer box turns off auto-capitalise, auto-correct and spell check.
+- **After each answer:** a right answer moves on after 1.5 seconds. A wrong answer shows an answer panel with the verdict and the full explanation, and waits for **Next**. **Report** sits under the question and reports the question that was on screen when it was tapped.
+- **10-answer pause:** after every 10th answer the screen pauses with "10 done. You got N of 10 right. Continue or finish?" instead of the counter rolling on from question 10 of 10 to 11 of 20. A student's first session also gets a "5 done!" finish line, which gives way to the pause at 10.
+- **History:** each answered question is one line (a wrong one keeps the right answer) and never appears twice. Explanations show `*italic*` and `**bold**` as emphasis, and options never show a stray `A.` to `D.` letter.
+- **While questions are written:** the screen says what the server is doing: "Getting your questions ready...", "Writing new questions from your chapter..." or "Almost there, saving your questions...".
+- **Phones:** the header wraps and shrinks, the picker needs no inner scroll, and **Start Learning** is pinned above the bottom bar.
 **Pages:** /study
 **Components:** 
 - `QuestionPractice.jsx`
@@ -121,13 +130,15 @@ sidebar_position: 70
   - `generating` — AI is still generating questions, retry later
   - `mastered` — all topics are mastered; no questions returned (positive terminal state)
   - `failed` — AI generation failed after retries; show error to user
-**Added:** Initial release
+
+  While `generating`, the response can also carry a `stage` (`starting`, `writing`, `saving`) that the screen shows as the progress line above.
+**Added:** Initial release. Marking, 10-answer pause and progress stages added November to December 2026.
 
 ---
 
 ### Session Results
 **Status:** ✅ Completed
-**Description:** Users can view session summary with correct/incorrect answers. Any new badge pops up first, then the result card opens. After a session of 3 or more answers, **Challenge on WhatsApp** (and a copy-link button) sits in the card's pinned footer, so it is on screen without scrolling on any phone. A student's first finished session shows a short first-session hero above the score, once per user; it praises the real score and points at tomorrow's streak.
+**Description:** Users can view session summary with correct/incorrect answers. The results come first: a new badge is its own card shown after them (confetti only from 50% correct), and the results are a real dialog that Esc closes like **Back to Dashboard** while a tap outside does nothing. A **Weak topics** card names the topics under 50% correct in that session (worst first, up to three) and **Practise these** starts a session on the same chapter; with no weak topic a plain **Practise again** takes its place. **Practise** is the large primary action and the rating sits on one line right under it. When the student leaves the results, the 0 to 10 "would you recommend AskAide to a classmate" survey may open (a dialog with 44 px score cells, an optional comment and **Not now**), never on top of the score. After a session with at least one answer, a small card can ask whether to turn on phone alerts so a skipped day gets a 7 pm reminder (not for demo accounts, at most three asks, a week apart). After a session of 3 or more answers, **Challenge on WhatsApp** (and a copy-link button) sits in the card's pinned footer, so it is on screen without scrolling on any phone. A student's first finished session shows a short first-session hero above the score, once per user; it praises the real score and points at tomorrow's streak.
 **Pages:** /study
 **Components:** 
 - `SessionResultModal.jsx`
@@ -172,7 +183,7 @@ sidebar_position: 70
 
 ### AI Insights
 **Status:** ✅ Completed
-**Description:** AI-generated learning recommendations per chapter/subject
+**Description:** AI-generated learning recommendations per chapter/subject. Each ends with a **Practise** button. When the day's AI limit is used up, the panel shows the server's message, which says when it resets, instead of "Failed to load. Please try again." Topic rows in the chapter view are buttons that start that chapter's practice.
 **Pages:** /progress (modal/panel)
 **Components:** 
 - `ChapterDetailView.jsx` (renders AI insights in Markdown)
@@ -382,6 +393,18 @@ sidebar_position: 70
 
 ---
 
+### Feedback Inbox
+**Status:** ✅ Completed
+**Description:** The **Feedback** tab lists the reports sent from the feedback form, the floating Help pill and the Report buttons. Each card shows the type (Wrong answer / question, App not working, Hard to understand, Idea), the page or question it came from, the device and app build, and any error message that was attached. Status filters carry their own counts so the backlog is visible, a message can be moved between statuses, and when the sender left a WhatsApp number (Teachers and Principals only) there is a **Reply on WhatsApp** link. **Delete** removes a message after a confirm dialog.
+**Pages:** /admin (Feedback tab)
+**Components:**
+- `admin/FeedbackCenter.jsx`, `admin/FeedbackInbox.jsx`
+**API Dependencies:**
+- GET `/feedback/admin`, PATCH and DELETE `/feedback/admin/:id`
+**Added:** Inbox September 2026; type, device and delete December 2026
+
+---
+
 ### AI System (Live LLM Switching)
 **Status:** ✅ Completed
 **Description:** SuperAdmin sees which LLM provider/model every AI feature is using (and whether it came from the admin panel or the env default), tests any provider + model with plain / JSON / MCQ checks side by side with the live one, and makes a passing model live instantly — no restart or redeploy. Also switch back, reset to env default, and change history. Only providers whose API key is set on the AI Service can be used; keys are never shown.
@@ -399,13 +422,14 @@ sidebar_position: 70
 
 ### Student Dashboard
 **Status:** ✅ Shipped (live data)
-**Description:** Personalized dashboard with streaks, badges, and activity. DailyGoalCard includes `minHeight: 104px` on skeleton and loaded states to prevent CLS (layout shift). Onboarding overlay has a persistent escape hatch (X button + Escape key) so it never traps the user.
+**Description:** Personalized dashboard with streaks, badges, and activity. Today's and Weekly Activity read the student's real session stats, and the lifetime numbers are labelled **All time**. The daily challenge is the one main button (**Start Practicing** shows only when there is no challenge): **Start Challenge** plays today's questions in a popup, completes the challenge on the server and shows the score with right answers and explanations. Class 10 and 12 students also see a **board exam countdown** ("Science board exam in 80 days. Today: 10 questions from Ch 3") with a **Start** button; the dates come from CBSE's 2027 date sheet and the card hides once that class's exams are over. The tour runs once per user, counted when it starts, with a real **Skip** button and a **Help** button (feedback, take the tour again). DailyGoalCard includes `minHeight: 104px` on skeleton and loaded states to prevent CLS (layout shift). Onboarding overlay has a persistent escape hatch (X button + Escape key) so it never traps the user.
 **Pages:** /dashboard
 **Components:** 
 - `Dashboard.jsx`
 - `DailyGoalCard.jsx`
 - `OnboardingOverlay.jsx`
 - `FirstRunGate.jsx`
+- `DailyChallengePlayer.jsx`, `BoardCountdownCard.jsx`
 **API Dependencies:** 
 - GET `/progress/user/:userId` (dashboard stats), GET `/streaks/:userId` (streak), sessions by user, badges (all live)
 **Added:** Initial release
@@ -415,7 +439,7 @@ sidebar_position: 70
 The welcome wizard decision is owned by `FirstRunGate.jsx`, mounted **app-level** in `App.jsx` for any authenticated, non-public route — not by the dashboard. This fires the wizard wherever a new student first lands (signup drops students on `/study`, not `/dashboard`). Behavior:
 - **Student-only** — staff roles (Teacher/Principal/Parent/SuperAdmin) never see the practice wizard; a missing `accountType` is treated as `Student`.
 - **localStorage flag + history fallback** — if `onboarding_<userId>` is unset, it confirms the student has no session history via `studyApi.fetchSessionsByUserId` before showing, so a returning user with cleared storage (new device/cleared cache) isn't re-onboarded; a network failure falls back to showing (the escape hatch makes a false positive harmless).
-- **Selection carried into study** — on completion, `OnboardingOverlay` navigates to `/study` with `location.state.preselectConfig` (class/subject/chapter + `mcq`/`Easy` defaults), so the student doesn't re-pick everything. If the student tried a chapter of the same subject on `/try`, that chapter is used instead.
+- **Selection carried into study** — on completion, `OnboardingOverlay` navigates to `/study` with `location.state.preselectConfig` (class/subject/chapter + `mcq`/`Easy` defaults), so the student doesn't re-pick everything. If the student tried a chapter of the same subject on `/try`, that chapter is used instead; a student who arrived from a previous-year paper starts on that paper's subject, on Easy, with a hint on the first question.
 - **Greets by first name** — the wizard uses the student's real first name, not the auto-generated username.
 - **Tour de-confliction** — the dashboard tour now auto-starts only for established users (question count > 0); the study config tour is suppressed when arriving with a preselected config or while onboarding is still pending, so no tour renders behind the modal.
 
@@ -560,33 +584,38 @@ Screens for running a school, at `/school-ops/*`. They appear in the **SCHOOL OP
 
 | Screen | Tabs (role) |
 |--------|-------------|
-| Fees `/school-ops/fees` | Collect, Billing, Receipts (all three roles); Setup (SuperAdmin); Settings (Principal and SuperAdmin: the school's UPI ID) |
-| Day book `/school-ops/collections` | Every receipt in a date range, with totals by mode and cashier; CSV download and print. Also the **Pending UPI** list of parents' "I've paid" claims to confirm or reject |
-| Attendance `/school-ops/attendance` | Mark, Day view, Staff (all three roles) |
-| Timetable `/school-ops/timetable` | Today, Cover (Principal and SuperAdmin); Setup (SuperAdmin) |
-| Gradebook `/school-ops/gradebook` | Enter marks; Plans (SuperAdmin); Report cards (Principal and SuperAdmin) |
+| Fees `/school-ops/fees` | Collect, Billing, Receipts (all three roles); Setup (Principal and SuperAdmin); Settings (Principal and SuperAdmin: the school's UPI ID, school year and medium) |
+| Day book `/school-ops/collections` | Every receipt in a date range, with totals by mode and cashier; CSV download and print; **Download fee ledger (all cashiers)** for Principal and SuperAdmin. Also the **Pending UPI** list of parents' "I've paid" claims to confirm or reject |
+| Attendance `/school-ops/attendance` | Mark, Day view, Staff, Parent messages (all three roles); Class teachers (Principal and SuperAdmin) |
+| Timetable `/school-ops/timetable` | Today, Cover (Principal and SuperAdmin); Setup (Principal and SuperAdmin) |
+| Gradebook `/school-ops/gradebook` | Enter marks; Plans (Principal and SuperAdmin); Report cards (Principal and SuperAdmin) |
 | TC `/school-ops/tc` | Request (Teacher and Principal); approve, reject, cancel and dues-block override (Principal and SuperAdmin); student record (see Transfer Certificates and Student Records below) |
 | Notices `/school-ops/notices` | All three roles (see School Notices below) |
 | Logins `/school-ops/logins` | Principal and SuperAdmin: **Parents** (index) and **Students** printed slips (see below). `/school-ops/parents` redirects here |
-| Import `/school-ops/import` | SuperAdmin: Excel (.xlsx) or CSV of students, up to 500 rows, previewed before import |
+| Promotion `/school-ops/promotion` | Principal and SuperAdmin: year-end promotion (see below) |
+| Import `/school-ops/import` | Principal and SuperAdmin: Excel (.xlsx) or CSV of students, up to 500 rows, previewed before import; **Download student list (CSV)** for UDISE+. The demo-school rebuild stays SuperAdmin-only |
 
 Collect can take an advance or several months in one payment: the server spreads it oldest-first and applies the principal's advance discount when every remaining month of a fee is paid. One receipt is issued for the whole payment. Pickers choose the school, class, section and student from lists, not pasted IDs.
 School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school pickers and the SuperAdmin Sections screen (the class list is requested with `?schoolOnly=include`), but never in practice. A school student whose classes are all school-only who opens Study sees "Practice starts from Class 6".
-**Pages:** /school-ops/fees, /school-ops/collections, /school-ops/attendance, /school-ops/timetable, /school-ops/gradebook, /school-ops/tc, /school-ops/notices, /school-ops/logins, /school-ops/import
+**Pages:** /school-ops/fees, /school-ops/collections, /school-ops/attendance, /school-ops/timetable, /school-ops/gradebook, /school-ops/tc, /school-ops/notices, /school-ops/logins, /school-ops/promotion, /school-ops/import
 **Components:**
 - `school-ops/fees/*` (FeesLayout, CollectPanel, BillingPanel, ReceiptsPanel, SetupPanel), `school-ops/CollectSection.jsx`
-- `school-ops/attendance/*` (AttendanceLayout, MarkPanel, DayPanel, StaffPanel)
+- `school-ops/attendance/*` (AttendanceLayout, MarkPanel, DayPanel, StaffPanel, AlertsPanel, ClassTeachersPanel)
 - `school-ops/timetable/*` (TimetableLayout, TodayPanel, CoverPanel, SetupPanel)
 - `school-ops/gradebook/*` (GradebookLayout, EntryPanel, PlansPanel, CardsPanel)
-- `school-ops/fees/SettingsPanel.jsx` (the school's UPI ID and payee name), `school-ops/fees/PendingUpiPanel.jsx`
+- `school-ops/fees/SettingsPanel.jsx` (the school's UPI ID and payee name), `school-ops/SchoolYearCard.jsx` (school year and medium), `school-ops/fees/PendingUpiPanel.jsx`, `school-ops/PromotionPanel.jsx`
 - `school-ops/CollectionsPanel.jsx`, `school-ops/TcPanel.jsx`, `school-ops/StudentRecordForm.jsx`, `school-ops/ImportPanel.jsx`, `school-ops/importParse.js` (reads .xlsx and CSV)
-- `school-ops/shared.jsx` (`useOpsRole()`: `canSetup` is SuperAdmin, `canApprove` is Principal and SuperAdmin), `school-ops/pickers.jsx`
+- `school-ops/shared.jsx` (`useOpsRole()`: `canSetup` and `canApprove` are both Principal and SuperAdmin), `school-ops/pickers.jsx`
 **API Dependencies:**
 - `/fees/*` (heads, structures, invoices, payments, collect, receipts, defaulters, collections)
 - `/attendance/*` (days, school-day, monthly, absentees, staff, settings)
 - `/timetable/*`, `/gradebook/*`
 - `/tc/request`, `/tc`, `/tc/:studentId`, `/tc/:tcId/approve|reject|cancel`, `/school/students/:studentId/record`, `/school/import-students`
 - GET `/fees/payments/pending`, `/fees/settings` (PUT to save)
+- GET `/fees/collections/export` (fee ledger CSV), GET `/school/students/export` (UDISE+ student list CSV)
+- GET `/attendance/absentee-alerts`, POST `/attendance/absentee-alerts/:id/sent`
+- PATCH `/school/:schoolId/academic` (school year and medium)
+- GET `/promotion/preview`, POST `/promotion/run`, POST `/promotion/:runId/undo`
 - `/notices`, `/parent-logins`
 **Added:** October 2026
 
@@ -605,9 +634,43 @@ School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school p
 
 ---
 
+### School Year and Medium
+**Status:** ✅ Completed
+**Description:** Every School Ops screen opens on the school's current academic year. The old free-text year boxes are now one picker offering last, current and next year; it opens on the year the Principal chose, or on the calendar year (from 1 April) when none is set. A **School year & medium** card under Fees → Settings (Principal and SuperAdmin) sets that year and the school's medium or media of instruction. When the school runs more than one medium, each section can say which one it is, because UDISE+ asks per section. Choosing the calendar year stores no override, so it moves on by itself next April. A fee structure also has a class, chosen from the school's sections; Billing warns and disables **Generate** when the section picked is in another class.
+**Pages:** /school-ops/fees (Settings tab, and the year picker on every School Ops screen)
+**Components:**
+- `school-ops/SchoolYearCard.jsx`, `school-ops/pickers.jsx` (`YearSelect`), `utils/academicYear.js`
+**Added:** November 2026
+
+---
+
+### Year-End Promotion
+**Status:** ✅ Completed
+**Description:** At `/school-ops/promotion` the Principal moves the whole school up a class in one step: each section goes to the next class (9-A to 10-A, a new section is made if needed) and the top class passes out and leaves the class lists. The screen shows the school year change (for example 2026-27 to 2027-28) and each section's outcome, with **Keep someone back** to tick who repeats the year, and a confirm dialog with the counts (students moving up, staying, passing out). Attendance, marks and fee records of the old year stay as they are. **Undo promotion** is offered for 30 days and puts everyone back, including students who had passed out. The student record lists the school years a student has been through. The server works out and enforces every move; the screen only previews and confirms.
+**Pages:** /school-ops/promotion
+**Components:**
+- `school-ops/PromotionPanel.jsx`, `school-ops/StudentRecordForm.jsx`
+**API Dependencies:**
+- GET `/promotion/preview`, POST `/promotion/run`, POST `/promotion/:runId/undo`
+**Added:** November 2026
+
+---
+
+### Parent Messages and Class Teachers (Attendance)
+**Status:** ✅ Completed
+**Description:** Two more Attendance tabs. **Parent messages** lists, for a chosen day, one message per absent or half-day child from the day register. The office taps **WhatsApp (हिंदी)** or **WhatsApp (English)**, WhatsApp opens with the text already written, the office presses send from its own phone and then taps **Mark sent**. It is not an automatic or paid messaging service, and a child with no valid phone number on file says so. **Class teachers** (Principal and SuperAdmin) has one picker per section; "Not set" keeps the section open to every teacher, and the server can refuse changes from other teachers (shown as an error message).
+**Pages:** /school-ops/attendance/alerts, /school-ops/attendance/class-teachers
+**Components:**
+- `school-ops/attendance/AlertsPanel.jsx`, `school-ops/attendance/ClassTeachersPanel.jsx`
+**API Dependencies:**
+- GET `/attendance/absentee-alerts`, POST `/attendance/absentee-alerts/:id/sent`
+**Added:** November 2026
+
+---
+
 ### Transfer Certificates and Student Records
 **Status:** ✅ Completed
-**Description:** At `/school-ops/tc` a teacher or principal picks a student and requests a transfer certificate (TC) with a reason of at least 5 characters. A teacher's request shows **Waiting for principal** and has no number. The principal sees a school list of pending requests with **Approve** and **Reject**, and of issued TCs with **Print** and **Cancel TC**. Reject and cancel ask for a reason. A student with a TC is off the class list, so the school list is where an issued TC is found to cancel. For Classes 9 to 12, approval blocked by open dues offers the audited dues override. Classes 1 to 8 are never held back for dues (Right to Education Act): the TC prints as valid and notes that the dues stay on the fee record. A cancelled TC prints stamped CANCELLED, and a pending request prints nothing. The principal's **Edit details** form changes the student's school record (teachers can see it): date of birth, parents' or guardian's names, category, nationality, first admission date and class, PEN (11 digits) and APAAR ID (12 digits). These print on the TC and the report card. There is no Aadhaar field: AskAide never stores it. Principal Today shows the pending and cancelled TC counts.
+**Description:** At `/school-ops/tc` a teacher or principal picks a student and requests a transfer certificate (TC) with a reason of at least 5 characters. A teacher's request shows **Waiting for principal** and has no number. The principal sees a school list of pending requests with **Approve** and **Reject**, and of issued TCs with **Print** and **Cancel TC**. Reject and cancel ask for a reason. A student with a TC is off the class list, so the school list is where an issued TC is found to cancel. For Classes 9 to 12, approval blocked by open dues offers the audited dues override. Classes 1 to 8 are never held back for dues (Right to Education Act): the TC prints as valid and notes that the dues stay on the fee record. A cancelled TC prints stamped CANCELLED, and a pending request prints nothing. The principal's **Edit details** form changes the student's school record (teachers can see it): date of birth, parents' or guardian's names, category, nationality, first admission date and class, PEN (11 digits) and APAAR ID (12 digits), and a home address (up to 300 letters; also an import column). The dates and parents' names print on the TC and the report card (father's and mother's names, or the guardian's when neither is entered), and the report-cards tab has a **Student details** button for the Principal. The Import screen's **Download student list (CSV)** puts every current student in the columns UDISE+ asks for (admission no, PEN, APAAR, name, gender, date of birth, class, section, parents, category, address; students given a TC are left out), and the Day book's **Download fee ledger** gives the payments for a date range. There is no Aadhaar field: AskAide never stores it. Principal Today shows the pending and cancelled TC counts.
 **Pages:** /school-ops/tc, /print/tc/:studentId
 **Components:**
 - `school-ops/TcPanel.jsx`, `school-ops/StudentRecordForm.jsx`
@@ -692,7 +755,7 @@ School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school p
 
 ### Landing Page
 **Status:** ✅ Completed
-**Description:** Modern, animated landing page with feature showcase and CTAs. The live student and answer counters are reserved from first paint (invisible until real numbers arrive, in fixed-width tabular digits), so they no longer push the hero around on load.
+**Description:** Landing page with a tappable Class 10 sample question as the hero (static, so it prerenders), a feature showcase that claims only what ships, one habit-loop section and CTAs. The live student and answer counters are reserved from first paint (invisible until real numbers arrive, in fixed-width tabular digits), so they no longer push the hero around on load. Bands run edge to edge, class and subject links are one row of chips per class (the full link text stays for crawlers), and the phone page is about a quarter shorter than before. "Start practising free" is the single start label on public buttons, and the mobile "Start free" bar waits until the hero has scrolled past. The Schools and Parents cards list the real school features, with a "Running a school?" strip to For Schools.
 **Pages:** /
 **Components:** 
 - `LandingPage.jsx`
@@ -738,9 +801,43 @@ School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school p
 
 ---
 
+### For Schools Page
+**Status:** ✅ Completed
+**Description:** The public page for schools leads with running the school: "Your whole school, on one phone", with two clear asks (the live demo school and booking a demo). It then shows what the app replaces (registers crossed out), "A day at your school" in eight moments that each jump to their module, and a five-jobs explorer (fees, attendance, timetable and cover, results/TC/year-end, parent app). Each job has the pain it removes, the real features, a small mock-up and a **Try it** button that opens the demo school as the right role on that exact screen. FAQs cover WhatsApp to parents, UPI fees and language. The copy claims only what ships: WhatsApp is one tap from the school's own phone (not automatic), UPI fees go to the school's own UPI ID with the office confirming the payment reference (no payment gateway), and the screens are in English. The page also carries the click-to-play launch video; its player hides the browser's Download, playback speed and picture-in-picture buttons and blocks the right-click menu (the file itself stays at a public address, so this removes only the easy buttons).
+**Pages:** /for-schools
+**Components:**
+- `pages/ForSchools.jsx`, `common/LaunchVideo.jsx`
+**API Dependencies:**
+- POST `/demo/login` (optional target path)
+**Added:** October 2026; school-management rewrite December 2026
+
+---
+
+### CBSE Previous-Year Papers
+**Status:** ✅ Completed
+**Description:** A public section for students who search for board papers: `/cbse-previous-year-question-papers/` with a page for Class 10, a page for Class 12 and one page per subject (20 subjects). Each subject page lists the official CBSE paper for 2022 to 2026 as a PDF (the first set CBSE publishes, with a link to CBSE's zip of every set), CBSE's marking scheme for the same set beside it (no button when no matching scheme exists, so a wrong set can never mark a right answer wrong), a "Finished a paper?" practice line and **Send these papers to your class group**. The 2022 papers are the Term 2 exam, which covered about half the syllabus. Pages are prerendered and in the sitemap. The hosted PDFs carry a short AskAide strip on page 1 and a last page linking to the quick check; both say they are added by AskAide, not CBSE.
+**Pages:** /cbse-previous-year-question-papers/ (and `class-10`, `class-12`, `class-10/<subject>`)
+**Components:**
+- `pages/PyqPage.jsx`, `pages/PyqShareButton.jsx`, `pages/PyqReturnCard.jsx`
+**Added:** November 27, 2026 (marking schemes December 2, 2026)
+
+---
+
+### Quick Check (No Login)
+**Status:** ✅ Completed
+**Description:** `/try?check=1` asks ten questions from five chapters of one subject, with no account. A guest who comes back from a previous-year paper of that subject (20 seconds to 2 hours later) is offered it by a closable "Done with the paper?" card, once per visit and not for 7 days after it is closed; signed-in users never see it. The result scores each chapter and names the weakest, offers Google sign-in, and saves the weakest chapter so the new account's first session opens on it. The plain `/try` no longer promises to "save progress" because sign-up never did. If fewer than five questions can be found it falls back to the normal three-question try.
+**Pages:** /try
+**Components:**
+- `pages/TryNow.jsx`, `pages/PyqReturnCard.jsx`, `utils/quickCheck.js`, `utils/pyqReturnCard.js`
+**API Dependencies:**
+- The public three-question endpoint, called for several chapters
+**Added:** December 3, 2026
+
+---
+
 ### Free Question Paper Generator (Lead Magnet)
 **Status:** ✅ Completed
-**Description:** Publicly accessible endpoint for generating free question papers to capturing lead information (email/WhatsApp).
+**Description:** Publicly accessible endpoint for generating free question papers to capturing lead information (email/WhatsApp). It is named **Free Paper Generator** in the footer, menu and links. The chapter list shows "Loading chapters" with a retry, every missing field is shown at once with a red border, and the teacher's Paper Title prints under the exam name on the sheet, PDF and Word file.
 **Pages:** /free-paper-generator
 **Components:** 
 - `PublicPaperGenerator.jsx`
@@ -752,7 +849,7 @@ School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school p
 
 ### Settings
 **Status:** ✅ Completed
-**Description:** User preferences and app settings
+**Description:** User preferences and app settings. The Appearance grid offers three themes: Light, Dark and **Notebook** (blue pen on white paper, with faint ruled lines and a red margin line behind the page and handwritten headings). Printed papers, certificates and school documents keep the same fonts and colours in every theme. The one-tap theme toggle in the navbar and sidebar goes Light, Dark, Notebook.
 **Pages:** /settings
 **Components:** 
 - `Settings.jsx`
@@ -762,19 +859,30 @@ School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school p
 
 ### Feedback Form
 **Status:** ✅ Completed
-**Description:** Users can submit feedback about the platform
-**Pages:** /feedback
+**Description:** Users can report a problem or send an idea. The form has four type chips (Wrong answer / question, App not working, Hard to understand, Idea) and a message box; the page, question, app version and device are filled in automatically as a short summary, signed-in users are not asked for a name, and Teachers and Principals can leave an optional WhatsApp number for a reply. An empty message shows "Write a few words so we can fix it." and the form ends on a thank-you card that stays. It opens as a dialog from a floating **Help** pill on phones (bottom-left, on most app pages), from **Report** next to a practice question, and from **Report this problem** on the 404 page, the crash screen, the practice error state and the dashboard load error, with the page address and the error message attached (never a stack trace). The SuperAdmin reads them in the Feedback Inbox.
+**Pages:** /feedback, and the dialog on app pages
 **Components:** 
 - `FeedbackForm.jsx`
+- `feedback/FeedbackModal.jsx`, `feedback/ReportProblemButton.jsx`, `layout/FloatingFeedback.jsx`
 **API Dependencies:** 
 - POST `/feedback`
 **Added:** Initial release
 
 ---
 
+### Product Analytics (Clarity)
+**Status:** ✅ Completed (when `VITE_CLARITY_PROJECT_ID` is set)
+**Description:** Microsoft Clarity records sessions. Each session is tied to the signed-in account id only (never a name or email) and tagged with role, whether it is a demo, school, theme, app version and, for guests, where they came from. Funnel steps that a page address cannot show are sent as named events: signup started and onboarding finished or skipped, the first, fifth and tenth answer, how a practice session ended, class link and quiz actions for teachers, free paper generator steps, the previous-year paper actions, the quick check and the survey. Every failure (an API error, an error toast, a crash, a failed generation, a forced logout, going offline) is sent once per page view as a `fail_<area>_<kind>` event and upgrades that recording. Chat messages, conversation titles, the class leaderboard and the profile are masked in recordings.
+**Pages:** All pages
+**Components:**
+- `utils/clarity.js`
+**Added:** December 2026
+
+---
+
 ### Error Boundary
 **Status:** ✅ Completed
-**Description:** Catch-all error boundary with two recovery options: "Try again" (retries in-place) and "Go to dashboard" (navigates to `/dashboard`).
+**Description:** Catch-all error boundary with two recovery options: "Try again" (retries in-place) and "Go to dashboard" (navigates to `/dashboard`), plus **Report this problem**, which opens the feedback form with the page address and the error message attached.
 **Pages:** All pages
 **Components:**
 - `ErrorBoundary.jsx`

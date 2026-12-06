@@ -851,6 +851,11 @@ npm install
 | `GOOGLE_CLIENT_ID_ANDROID` | Google OAuth Android client ID |
 | `GOOGLE_CLIENT_ID_IOS` | Google OAuth iOS client ID |
 | `JWT_SECRET` | Secret for signing JWT tokens |
+| `CORS_ORIGINS` | Extra allowed browser origins, comma-separated, added to `FRONTEND_URL` (and the Vite dev origins outside production) |
+| `COOKIE_SAMESITE`, `COOKIE_SECURE`, `COOKIE_DOMAIN` | Options for the `aa_at` and `aa_rt` auth cookies. Defaults: `lax`, `Secure` in production, no domain |
+| `REDIS_URL` | Optional. Shared cache and daily counters through Redis; an in-process LRU is used when unset (`CACHE_MAX_KEYS`, default 5000) |
+| `AI_INSIGHTS_DAILY_LIMIT`, `AI_TEACHER_INSIGHTS_DAILY_LIMIT`, `AI_AGENT_DAILY_LIMIT` | Daily AI limits per user: fresh insights (default 20), teacher class insights (30) and teacher generations (40). Reset at midnight IST |
+| `LEADERBOARD_CACHE_SEC`, `MAX_STUDENT_LIST` | Leaderboard cache window (default 120 seconds) and the cap on `GET /student/get-all` (default 5000) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Phone push notifications (web push). Optional: if any of the three is missing, push stays off and the bell works as before. Generate the key pair once with `npx web-push generate-vapid-keys`, and **never change it**: every phone that turned alerts on is tied to the public key, so a new key silently stops them all. `VAPID_SUBJECT` is a contact address such as `mailto:` plus a support email |
 
 ### Question Generation Configuration

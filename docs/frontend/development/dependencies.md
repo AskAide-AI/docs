@@ -7,7 +7,7 @@ sidebar_position: 220
 # Dependencies
 
 > Track all external dependencies in the AskAideAI frontend.
-> Last Updated: October 10, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -42,7 +42,6 @@ sidebar_position: 220
 | Package | Version | Purpose |
 |---------|---------|---------|
 | react-hook-form | ^7.56.3 | Form state management |
-| zod | ^3.22.4 | Schema validation |
 
 ### HTTP & API
 | Package | Version | Purpose |
@@ -95,7 +94,7 @@ sidebar_position: 220
 ### Testing
 | Package | Version | Purpose |
 |---------|---------|---------|
-| vitest | ^4.1.9 | Test runner (52 test files in `src/__tests__/`) |
+| vitest | ^4.1.9 | Test runner (129 test files in `src/__tests__/`) |
 | jsdom | ^29.1.1 | DOM environment for tests |
 | @testing-library/react | ^16.3.2 | React testing utilities |
 | @testing-library/jest-dom | ^6.9.1 | DOM matchers |
@@ -133,7 +132,6 @@ sidebar_position: 220
 | tailwindcss | ~10 KB | CSS utilities |
 | react-router-dom | ~14 KB | Routing |
 | react-hook-form | ~9 KB | Forms |
-| zod | ~13 KB | Validation |
 
 > **MUI removed:** Eliminating `@mui/material` removed its vendor chunk entirely; the `vite.config.ts` `manualChunks` entry for `mui-vendor` is gone too.
 

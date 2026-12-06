@@ -450,12 +450,12 @@ Frontend tests live flat in `src/__tests__/` (Vitest + Testing Library): `MyWidg
 ### Backend
 
 - **Framework**: Jest 30 in native ESM mode — run with `NODE_OPTIONS=--experimental-vm-modules` (see the module's scripts).
-- **Location**: `src/modules/<module>/tests/*.test.js` (52 test files across 22 modules).
+- **Location**: `src/modules/<module>/tests/*.test.js` (about 70 test files across the modules).
 - **What to test**:
   - Service layer (business logic) — unit tests with mocked DB.
   - Controller layer — integration tests with mocked services.
   - Route-level — supertest for API contract verification.
-- **Run**: `npm test` (or `npm run test:unit`, `npm run test:integration`).
+- **Run**: `npm test`.
 
 ### Frontend
 
@@ -529,13 +529,15 @@ Frontend tests live flat in `src/__tests__/` (Vitest + Testing Library): `MyWidg
    Before/after.
    ```
 
-5. **Before requesting review**:
+5. **Continuous integration**: GitHub Actions runs lint and tests on every push and pull request to `main` in each repo (the frontend also builds, and the AI Service runs ruff and pytest). A red check on `main` needs fixing, not ignoring.
+
+6. **Before requesting review**:
    - Run linting (`npm run lint` in frontend/Backend, `ruff check` in AI Service).
    - Run type checks where applicable.
    - Run the full test suite.
    - Verify the app starts and the changed flows work end-to-end.
 
-6. **Merge strategy**: Squash merge for feature branches. Rebase for clean history on `main`.
+7. **Merge strategy**: Squash merge for feature branches. Rebase for clean history on `main`.
 
 ---
 
@@ -586,7 +588,8 @@ Reviewers should verify:
 | Gotcha | Fix |
 |--------|-----|
 | Calling AI Service directly from frontend | All AI calls go through Backend (`VITE_API_URL`) |
-| Storing JWT in localStorage | Use httpOnly cookies or follow the existing auth pattern |
+| Storing JWT in localStorage | Follow the existing auth pattern (the slice writes the tokens once per login). The Backend also sets httpOnly cookies at login; "Keep me signed in" unticked ends the sign-in when the browser closes |
+| Hard-coded colours, fonts or raw `<button>` / `<input>` / `<select>` elements | Lint errors: use theme tokens (`var(--…)`, `useThemeTokens()` for charts) and the components in `src/components/ui`. Light, dark and Notebook themes are data-driven, so there is no `dark:` class |
 | Inline styles for complex components | Use CSS modules or the existing styling approach |
 | Importing from `../../` deep paths | Use path aliases if configured, or reorganize |
 | Missing error boundaries | Wrap async component logic in try/catch or error boundaries |

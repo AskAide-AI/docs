@@ -6,7 +6,7 @@ sidebar_position: 490
 
 # AI Service — Low-Level Design
 
-> **Verified against:** `ai-service` @ `e6043c7` (main), 2026-09-26. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md).
+> **Verified against:** `ai-service` @ `e6043c7` (main), 2026-09-26. Updated for the changes through `ai-service` @ `5f143a1` (2026-12-04): model per AI feature, background warm-up, question-prompt trimming and over-asking, maths notation rules, option-letter clean-up, second-person student insights, and the default embedding chain. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md).
 
 This document describes how the AI Service is built, class by class and flow by flow. Every non-obvious claim cites a repo-relative code location. Items marked "(not verified)" could not be confirmed from code alone.
 
@@ -53,7 +53,7 @@ Declared but not imported anywhere: `rapidfuzz`, `sse-starlette`. `pyproject.tom
 **Process model**
 
 - One uvicorn process serving `main:app`. No `Procfile`, `Dockerfile`, `render.yaml` or `--workers` flag exists in the repo; documented commands are `uvicorn main:app --reload --port 8000` (`README.md`, `setup_and_run.sh`, `.opencode.json`). `main.py` has no `__main__` block, so `python main.py` does not start a server.
-- Code comments state the deployment target is a 512 MB Render instance (`main.py` upload semaphore comment, `config.py`, `CLAUDE.md`). Several in-memory structures assume exactly one worker (see §12).
+- Code comments state the deployment target is a 512 MB Render instance (`main.py` upload semaphore comment, `config.py`). Several in-memory structures assume exactly one worker (see §12).
 - Handlers are `async def`, but most services are synchronous (pymongo, redis-py, requests). Where the blocking work runs:
 
 | Handler(s) | Blocking work runs on |
@@ -83,7 +83,8 @@ ai-service/
 │   ├── service.py           lazy getters for feature services
 │   ├── llm_service.py       abstract LLMService + provider factory
 │   ├── active_llm.py        SwitchableLLM (live, swappable client) + saved-choice persistence
-│   ├── llm_admin.py         admin LLM status / test / activate / reset / model listing
+│   ├── feature_llm.py       FeatureLLM (model / temperature per AI feature) + saved-choice persistence
+│   ├── llm_admin.py         admin LLM status / test / activate / reset / per-feature routes / model listing
 │   ├── rag.py               RAGSystem (ingestion, search, topic regeneration)
 │   ├── upload_service.py, query_service.py, generate_question_service.py
 │   ├── llm_insights.py, education_ai_agent.py, topic_sync_service.py
@@ -93,8 +94,8 @@ ai-service/
 ├── eval/                    offline RAGAS eval, HTTP benchmark, embedding A/B
 ├── sync_missing_topics.py   one-off maintenance script (TopicSyncService)
 ├── scripts/
-│   └── generate_paper_questions.py  run-by-hand written paper questions for one chapter (writes to MongoDB paperquestions); not wired to any HTTP endpoint
-└── test_async_upload.py     manual upload smoke script (not collected by pytest tests/)
+│   ├── generate_paper_questions.py  run-by-hand written paper questions for one chapter (writes to MongoDB paperquestions); not wired to any HTTP endpoint
+│   └── smoke_async_upload.py        manual upload smoke script (not collected by pytest tests/)
 ```
 
 | Package / module | Responsibility |
@@ -108,7 +109,7 @@ ai-service/
 | `models/` | `ConversationModel` over `conversations` / `messages` |
 | `services/` | Feature services and the singleton registry; `paper_questions.py` (written paper question shapes, static checks and dedupe — used only by the offline script, no LLM calls of its own) |
 | `services/ai/` | `AIOrchestrator`, `AdaptiveQuestionGenerator`, `ConceptDependencyGraph`, `MultiHopRAG`, `QueryExpander`, `SemanticChunker`, `SocraticQuestionGenerator` — importable, no route in `main.py` |
-| `utils/` | `embedding.py`, `chunker.py`, `thread_pool.py`, `topic_search.py`, `topic_embedder.py`, `mongo_util.py`, `prompt.py` (`PAPER_WRITER_*` / `PAPER_CHECKER_*` prompts), `response_format.py`, `schema.py`, `common.py`, `metrics.py`, `openapi_tags.py`; unused at runtime: `cache.py`, `validators.py`, `question_utils.py`, `tool.py` (only in a provider `__main__` demo) |
+| `utils/` | `embedding.py`, `chunker.py`, `thread_pool.py`, `topic_search.py`, `topic_embedder.py`, `mongo_util.py`, `prompt.py` (`PAPER_WRITER_*` / `PAPER_CHECKER_*` prompts), `response_format.py`, `schema.py`, `common.py`, `metrics.py`, `openapi_tags.py`; unused at runtime: `tool.py` (only in a provider `__main__` demo) |
 
 **Written paper questions — offline, no HTTP endpoint.** `scripts/generate_paper_questions.py` runs by hand, one chapter at a time, over the whole chapter text. A writer model drafts each batch (`assertion` × 10, `short2` × 10, `short3` × 10, `long5` × 6, `case` × 4 per chapter) and a *different* checker model re-solves every question (`services/paper_questions.py` holds the stored shape and the static checks: no LaTeX or figure references, only characters the printed paper font has, marking schemes in half marks that add up, case parts 1 + 1 + 2). `utils/prompt.py` carries the writer/checker prompts. Only questions that pass the static checks and the checker's verdict are inserted into MongoDB `paperquestions` — as `draft`, or `rejected` when the checker fails — for a person to review and set `live`. The insert is fingerprint-based and insert-only, so re-runs never duplicate a question or undo someone's review. The Backend paper generator reads only `live` rows of that collection (see `docs/backend/reference/database-schema.md`).
 
@@ -155,7 +156,7 @@ flowchart TD
 | `get_mongo()` | `db.mongo_db.MongoDB(MONGO_URI, MONGO_DB_NAME)` | — |
 | `get_qdrant()` | `db.qdrant_db.QdrantDB(embedding=...)` | `get_embedding` |
 | `get_topic_search()` | `utils.topic_search.TopicSearch(mongo, embedding)` | `get_mongo`, `get_embedding` |
-| `get_llm_service()` | `services.active_llm.create_live_llm(mongo)` → one `SwitchableLLM` | saved choice in Mongo `llm_settings`, else `LLM_PROVIDER` |
+| `get_llm_service(feature=None)` | `services.active_llm.create_live_llm(mongo)` → one `SwitchableLLM`; with a `feature` key, that feature's `FeatureLLM` (`services.feature_llm`) | saved choice in Mongo `llm_settings`, else `LLM_PROVIDER`; a feature follows the live model unless it has its own saved model or temperature |
 | `get_rag_system()` | `services.rag.RAGSystem(db, embedding, topic_search, llm_service)` | all of the above |
 | `get_redis()` | `db.redis_db.RedisDB(host, port, channel, username, password)` | — |
 
@@ -167,7 +168,7 @@ Feature services (`services/service.py`): `get_upload_service`, `get_generate_qu
 - Middleware (both `@app.middleware("http")`): `correlation_logging_middleware` is registered first and `rate_limit_middleware` second. Starlette makes the last-registered middleware outermost, so rate limiting runs first and 429 responses bypass the correlation logger.
 - Upload task registry: `_upload_tasks: Dict[str, Dict]` guarded by `threading.Lock` (`_task_get`, `_task_set`, `_task_delete`), because background threads write and the event loop reads.
 - Inline models: `AgentRequest`, `AgentResponse`, `ModifyRequest` (all other models live in `utils/schema.py`).
-- Admin LLM routes (`/v1/admin/llm/*`, tag `TAG_V1_ADMIN`) are thin wrappers over `services/llm_admin.py`; test/activate run in a worker thread capped by `LLM_TEST_TIMEOUT` (§8.1).
+- Admin LLM routes (`/v1/admin/llm/*`, tag `TAG_V1_ADMIN`), including the per-feature `features/{feature}` routes, are thin wrappers over `services/llm_admin.py`; test/activate run in a worker thread capped by `LLM_TEST_TIMEOUT` (§8.1).
 
 ### 4.3 RAGSystem — `services/rag.py`
 
@@ -203,7 +204,7 @@ The client comes from `get_qdrant_client(host, port, prefer_grpc, api_key)`, `lr
 
 ### 4.5 Embedding — `utils/embedding.py`
 
-`Embedding.embed(texts: List[str], task_type: str = "document") -> List[List[float]]` tries each provider listed in `EMBEDDING_PROVIDERS`, in order, returning the first non-`None` result. Every vector is truncated or zero-padded to `QDRANT_VECTOR_SIZE` (`_normalize_dim`). It raises `RuntimeError("All embedding providers failed ...")` when the chain is exhausted and increments `fallback_count` on each provider failure (not exported to metrics). Provider details are in §8.2.
+`Embedding.embed(texts: List[str], task_type: str = "document") -> List[List[float]]` tries each provider listed in `EMBEDDING_PROVIDERS`, in order, returning the first non-`None` result. When `EMBEDDING_PROVIDERS` is unset the chain is `ollama,google`. Every vector is truncated or zero-padded to `QDRANT_VECTOR_SIZE` (`_normalize_dim`). It raises `RuntimeError("All embedding providers failed ...")` when the chain is exhausted and increments `fallback_count` on each provider failure (not exported to metrics). Provider details are in §8.2.
 
 ### 4.6 DocumentLoader and DocumentChunker
 
@@ -241,10 +242,11 @@ The constructor creates keyword payload indexes on `class_id`, `chapter_id`, `su
 |---|---|
 | `generate_questions_for_topic_list(class_id, subject_id, chapter_id, input_topics, n=10, question_type="mcq", is_distinct=False, difficulty=None, max_retries=None) -> List[Dict]` | Topic lookup, candidate retrieval, LLM generation with validation retries, topic-id tagging (§7.2) |
 | `search_topics_rag(class_id, subject_id, chapter_id, topics=None, limit=CANDIDATE_SAMPLE)` | Filter scroll (pool `QG_CANDIDATE_POOL`), then `random.sample` down to `limit` |
-| `_generate_with_retry(context, question_type, n, is_distinct, difficulty, max_retries)` | Up to `max_retries` (if an int of at least 1) or `MAX_GENERATION_RETRIES` attempts; asks only for the missing count each round and appends retry feedback |
-| `_split_valid_invalid(questions, question_type)` (static) | MCQ/mixed: at least 4 options and an in-range `correct_option_index`. `fillblanks`/`subjective`: text contains `___` and a non-empty `answer`. Explanations shorter than 10 chars are replaced with `The correct answer is ...` |
+| `build_llm_context(candidates, allowed_topics)` | One `Text:` block per sampled chunk (chunks with no text are skipped), plus a `Relevant Topics:` line holding only the names that are in this chapter's topic list, then the first candidate's summary. Each chunk stores its full topic list with descriptions; sending that whole made the prompt about 27k tokens, now about 4k |
+| `_generate_with_retry(context, question_type, n, is_distinct, difficulty, max_retries)` | Up to `max_retries` (if an int of at least 1) or `MAX_GENERATION_RETRIES` attempts. When retries are allowed, the first round asks for a few more than `n` (`overshoot_count`: `QG_OVERSHOOT_PCT` percent, at least 1, at most `QG_OVERSHOOT_MAX` extra) so one or two invalid questions are already covered; later rounds ask only for the missing count and append retry feedback. A request with a single attempt (the first, latency-sensitive batch) asks for exactly `n` |
+| `_split_valid_invalid(questions, question_type)` (static) | MCQ/mixed: at least 4 options and an in-range `correct_option_index`; a leading `A.` / `B)` / `(c)` marker is stripped from every option when all options carry one and the letters are exactly A, B, C… in any order (`strip_option_letters`), because the Backend shuffles options before serving them. `fillblanks`/`subjective`: text contains `___` and a non-empty `answer`. Explanations shorter than 10 chars are replaced with `The correct answer is ...` |
 
-The constructor adds a keyword index on `relevant_topic_keys[].name` alongside the three id indexes. Module constants are read from env at import time: `QG_CANDIDATE_POOL`, `QG_CANDIDATE_SAMPLE`, `MAX_GENERATION_RETRIES`.
+The constructor adds a keyword index on `relevant_topic_keys[].name` alongside the three id indexes. Module constants are read from env at import time: `QG_CANDIDATE_POOL`, `QG_CANDIDATE_SAMPLE`, `MAX_GENERATION_RETRIES`, `QG_OVERSHOOT_PCT`, `QG_OVERSHOOT_MAX`. The question prompt (`utils/prompt.py`) carries maths notation rules for student-facing text: plain Unicode symbols (x², √3, π, ∠ABC), always keep the root sign, no markdown or LaTeX.
 
 ### 4.11 LLMInsightsService — `services/llm_insights.py`
 
@@ -254,7 +256,7 @@ The constructor adds a keyword index on `relevant_topic_keys[].name` alongside t
 | `get_ai_insights_chapter(chapter_id, user_id) -> str` | `chapters`, `chaptertopics`, `studenttopicprogresses`, `topics` | ~50 word paragraph covering attempted and unattempted topics |
 | `get_ai_insights_teacher_class(teacher_id, subject_id) -> dict` | `teacherstudents`, `studenttopicprogresses`, `chapters`, `topics`, `subjects` | `insight`, `weak_topics`, `students_needing_help`, `total_students`, `unstarted_chapters` |
 
-Uses `LLMService.get_response` directly (no schema) and concatenates dict events. Errors come back as strings (subject/chapter) or `{"error": ...}` (teacher class) rather than exceptions.
+The two student-facing prompts (subject and chapter) tell the model to speak to the student as "you"; the teacher class prompt is unchanged. Uses `LLMService.get_response` directly (no schema) and concatenates dict events. Errors come back as strings (subject/chapter) or `{"error": ...}` (teacher class) rather than exceptions.
 
 ### 4.12 EducationAIAgent — `services/education_ai_agent.py`
 
@@ -294,8 +296,6 @@ Session store: Redis key `agent_session:` + UUID with a 1800 s TTL when `RedisDB
 | Module | Status |
 |---|---|
 | `services/ai/*` | No route; `get_ai_orchestrator()` would build its own `RAGSystem()`, bypassing `services/shared.py` |
-| `utils/cache.py` (`CachedEmbedding`, `cached_query`) | Not imported; `cached_query` is a pass-through |
-| `utils/validators.py`, `utils/question_utils.py` | Not imported (the latter needs scikit-learn, which is not a dependency) |
 | `utils/metrics.py:track_request_metrics`, `HealthChecker.register_check` | Never called |
 
 ## 5. Data design
@@ -354,8 +354,8 @@ Database from `MONGO_DB_NAME`. The service creates **no indexes**. Id convention
 | `agent_generations` | R/W | `generation_id` (uuid4), `teacher_id` (string), `prompt`, `task_type`, `parameters`, `content`, `metadata`, `created_at` (epoch) | agent history and modify |
 | `conversations` | R/W | `_id`, `user_id` (ObjectId), `title`, `created_at`, `updated_at` | `ConversationModel` |
 | `messages` | R/W | `_id`, `conversation_id` (ObjectId), `role`, `content`, `created_at` | `ConversationModel` |
-| `llm_settings` | R/W | `_id` (`active:<scope>`), `scope`, `provider`, `model`, `updated_by`, `updated_at`, `previous` | `services/active_llm.py` (read once at startup; written on activate, deleted on reset) |
-| `llm_settings_history` | R/W | `scope`, `action`, `from`, `to`, `requested_by`, `at` | `services/active_llm.py` (appended on every switch; recent entries shown by admin status) |
+| `llm_settings` | R/W | `_id` (`active:<scope>` for the live model, `feature:<scope>:<feature>` for one feature's own model), `scope`, `provider`, `model`, `temperature` (features), `updated_by`, `updated_at`, `previous` | `services/active_llm.py`, `services/feature_llm.py` (read once at startup / first use; written on activate, deleted on reset) |
+| `llm_settings_history` | R/W | `scope`, `action`, `feature` (per-feature entries), `from`, `to`, `requested_by`, `at` | `services/active_llm.py`, `services/feature_llm.py` (appended on every switch; recent entries shown by admin status) |
 
 ### 5.3 Redis
 
@@ -363,7 +363,6 @@ Database from `MONGO_DB_NAME`. The service creates **no indexes**. Id convention
 |---|---|---|---|---|
 | `agent_session:` + session UUID | string (JSON) | 1800 s | `EducationAIAgent._session_set` | Holds `teacher_id`, `original_prompt`, `intent`, `scopes`, `chapter_ids`, `status`, `created_at`; deleted on completion |
 | Channel named by `REDIS_CHANNEL` | pub/sub | — | `QueryService.query(stream=True)` | Not reachable from any HTTP route |
-| `embed:` MD5, `query:`, `search:` | — | 3600 s / 300 s | `utils/cache.py` | Defined, never used |
 
 `REDIS_DB` is read into `Settings` but never passed to the client, so DB 0 is always used.
 
@@ -418,9 +417,11 @@ Auth column: **key** = requires `x-api-key` (or `Authorization: Bearer`) equal t
 | POST | `/v1/teacher/create-quiz` | key | Legacy quiz (wraps agent) | `TeacherQuizRequest` | `TeacherQuizResponse` | 500 |
 | GET | `/v1/teacher/classes` | key | Legacy classes | query `teacher_id` | `success`, `classes[]` | 500 |
 | GET | `/v1/admin/llm/status` | key | Live provider/model, source (`database`/`env`), env default, recent switches, per-provider key-configured flags (never the key) | — | `LlmStatus` | — |
-| POST | `/v1/admin/llm/test` | key | Plain / JSON / MCQ-schema checks on a model; never changes anything | `{ provider?, model? }` (empty = live model) | `LlmTestResult` | 400 unknown provider / key not set, 504 past `LLM_TEST_TIMEOUT` |
+| POST | `/v1/admin/llm/test` | key | Plain / JSON / MCQ-schema checks on a model; never changes anything | `{ provider?, model?, temperature?, feature? }` (empty = live model; `feature` tests what that feature runs now) | `LlmTestResult` | 400 unknown provider / key not set, 504 past `LLM_TEST_TIMEOUT` |
 | POST | `/v1/admin/llm/active` | key | Re-run the 3 checks; only if all pass, save the choice then swap the live client | `{ provider, model, requested_by? }` | `LlmSwitchResult` (`activated: false` = nothing changed) | 409 switch already running, 503 can't save, 504 |
 | POST | `/v1/admin/llm/reset` | key | Delete the saved choice and swap back to the env default | `{ requested_by? }` | `LlmSwitchResult` | 409, 503 |
+| POST | `/v1/admin/llm/features/{feature}` | key | Give one AI feature its own provider/model and/or temperature; runs the 3 checks on exactly that combination first | `{ provider?, model?, temperature?, requested_by? }` | `LlmSwitchResult` | 404 unknown feature, 409, 503, 504 |
+| POST | `/v1/admin/llm/features/{feature}/reset` | key | Drop that feature's own choice so it follows the live model again | `{ requested_by? }` | `LlmSwitchResult` | 404, 409, 503 |
 | GET | `/v1/admin/llm/models` | key | Live model listing per provider, cached 10 min; curated fallback | query `provider?`, `free_only?` (OpenRouter) | `LlmModelList` | 502 only if OpenRouter's public catalogue is down |
 
 FastAPI built-ins `/docs`, `/redoc`, `/openapi.json` are auth-exempt.
@@ -429,7 +430,7 @@ FastAPI built-ins `/docs`, `/redoc`, `/openapi.json` are auth-exempt.
 
 | Model | Fields (type, default) | Validation |
 |---|---|---|
-| `GenerateQuestionsRequest` | `class_id`, `subject_id`, `chapter_id`, `topics: List[str]`, `n: int = 10`, `type: str = "mcq"`, `is_distinct: bool = False`, `difficulty: Optional[str]`, `max_retries: Optional[int]` | ids must match 24-hex; `n` range validator is defective (§12) |
+| `GenerateQuestionsRequest` | `class_id`, `subject_id`, `chapter_id`, `topics: List[str]`, `n: int = 10`, `type: str = "mcq"`, `is_distinct: bool = False`, `difficulty: Optional[str]`, `max_retries: Optional[int]` | ids must match 24-hex; `n` must be 1–50 (else 422) |
 | `QuestionItem` (response) | `question_text`, `answer`, `difficulty`, `type`, `explanation`, `topic_ids: List[str]`, `options: Optional[List[str]]`, `correct_option_index: Optional[int]` | — |
 | `DocumentUploadRequest` / `BatchSearchItem` | `class_id`, `chapter_id`, `subject_id` | 24-hex ObjectId |
 | `DocumentUploadResponse` | `success`, `metadata: DocumentUploadRequest`, `topics_extracted`, `topic_keys: List[Dict]`, `summary`, `summary_length`, `is_reuploaded` | — |
@@ -554,7 +555,7 @@ sequenceDiagram
     GQS->>QD: scroll class, subject, chapter, topic names (limit 200)
     GQS->>GQS: random.sample 12 candidates, build context and Available Topics list
     loop up to max_retries or MAX_GENERATION_RETRIES (3)
-        GQS->>LLM: generate_questions (QuestionResponse schema, remaining count)
+        GQS->>LLM: generate_questions (QuestionResponse schema; first round asks for a few extra)
         GQS->>GQS: split valid and invalid, add retry feedback
     end
     GQS->>GQS: map topic names to topic_ids, trim to n
@@ -771,6 +772,7 @@ classDiagram
 - Every method is a **generator** yielding dicts `response` + `finish_reason`. Non-streaming calls yield once; streaming calls yield per delta.
 - `get_llm_service_class()` reads `LLM_PROVIDER` (default `openrouter`; accepts `openai`, `gemini`, `anthropic`, alias `claude`) and raises `ValueError` for anything else. There is **no cross-provider LLM fallback**.
 - **Live switching.** `services/shared.py:get_llm_service` returns one `services/active_llm.py:SwitchableLLM` that forwards every call to the active provider client. Every service holds that wrapper, so `SwitchableLLM.swap()` (called by `llm_admin.activate` / `reset_to_env`) switches the whole app instantly with no restart; `get_response` reads the client once, so in-flight calls finish on the old client. At startup `create_live_llm` reads the saved choice once from Mongo `llm_settings` (doc `_id = "active:<scope>"`); with none (or an unusable one, e.g. its key was removed) it uses `LLM_PROVIDER` + that provider's model env var. API keys stay in env only — a provider is usable only if its key env var is set.
+- **Model per feature.** `get_llm_service(feature)` returns a `FeatureLLM` (`services/feature_llm.py`) that follows the live `SwitchableLLM` unless an admin gave that feature its own provider/model and/or temperature (saved as `llm_settings` `_id = "feature:<scope>:<feature>"`). The features (`FEATURES`) are `ingestion` (chunk summaries and topic extraction), `questions` (practice questions), `assistant_chat` (teacher-assistant intent detection and streamed replies), `assistant_content` (papers, quizzes, notes, worksheets, assignments) and `insights` (learning insights); `QueryService` uses the plain live model. A feature's choice is tested with the same 3 checks before it is saved, and with nothing saved every feature behaves exactly like the live model.
 - **Scope.** `LLM_SETTINGS_SCOPE`, else `RENDER_SERVICE_ID`, else `local-<ENVIRONMENT>`, so local dev and a deployment sharing one database never pick up each other's choice.
 - **Switch safety.** `activate` holds a process lock (a second switch gets 409), re-runs the plain / JSON / MCQ-schema checks on a throwaway client, and only if all pass saves the choice (503 if it can't) then swaps. Tests and activations are capped by `LLM_TEST_TIMEOUT` (default 90 s).
 
@@ -817,7 +819,7 @@ How callers treat the bare-string error event:
 
 ### 8.4 Token and cost controls
 
-No tokenizer is used at runtime (`utils/question_utils.count_tokens` is unused). Input size is bounded by character or word caps instead: 1000-word summary windows with a 12000-char recursive reduction; regeneration samples every other chunk above 60 chunks; agent context is capped at 1000 chars per chunk and 8000 in total; QG context is 12 sampled chunks; Ollama input is truncated to 350 words. Output is bounded by the provider max-tokens env vars in §8.2. There is no per-request budget, quota or cost accounting.
+No tokenizer is used at runtime. Input size is bounded by character or word caps instead: 1000-word summary windows with a 12000-char recursive reduction; regeneration samples every other chunk above 60 chunks; agent context is capped at 1000 chars per chunk and 8000 in total; QG context is 12 sampled chunks; Ollama input is truncated to 350 words. Output is bounded by the provider max-tokens env vars in §8.2. There is no per-request budget, quota or cost accounting.
 
 ### 8.5 Prompt construction
 
@@ -850,7 +852,7 @@ No tokenizer is used at runtime (`utils/question_utils.count_tokens` is unused).
 | `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_TEMPERATURE`, `OPENAI_MAX_TOKENS` | os.getenv | OpenAI LLM (key also reused for OpenAI embeddings) |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_TEMPERATURE`, `GEMINI_MAX_TOKENS` | os.getenv | Gemini LLM (key also reused for Google embeddings) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_TEMPERATURE`, `ANTHROPIC_MAX_TOKENS` | os.getenv | Anthropic LLM |
-| `EMBEDDING_PROVIDERS` | os.getenv | Comma-separated embedding fallback chain |
+| `EMBEDDING_PROVIDERS` | os.getenv | Comma-separated embedding fallback chain (default `ollama,google`) |
 | `OLLAMA_BASE_URL`, `OLLAMA_EMBEDDING_MODEL` | os.getenv | Ollama embedding endpoint and model |
 | `EMBEDDING_API_URL` | os.getenv | External embedding endpoint |
 | `OPENAI_EMBEDDING_MODEL`, `GOOGLE_EMBEDDING_MODEL` | os.getenv | Embedding model ids |
@@ -864,6 +866,8 @@ No tokenizer is used at runtime (`utils/question_utils.count_tokens` is unused).
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_USER`, `REDIS_PASSWORD`, `REDIS_CHANNEL` | os.getenv | Redis connection and pub/sub channel |
 | `REDIS_DB` | Settings | Declared, not passed to the client |
 | `QG_CANDIDATE_POOL`, `QG_CANDIDATE_SAMPLE`, `MAX_GENERATION_RETRIES` | os.getenv (import time) | Question-generation retrieval pool, sample size, attempt count |
+| `QG_OVERSHOOT_PCT`, `QG_OVERSHOOT_MAX` | os.getenv (import time) | Extra questions requested on the first round when retries are allowed (default 20 percent, at most 5; 0 turns it off) |
+| `WARM_HEAVY_SINGLETONS` | os.getenv | Build the heavy singletons in the background at startup (default on; `false` makes them fully lazy) |
 
 ### 9.2 Authentication and authorization
 
@@ -899,8 +903,8 @@ Most handlers wrap work in `try/except Exception` and re-raise a generic 500. As
 - **Rate limiting** (`main.py:_check_rate_limit`): in-memory sliding window of 200 requests per 60 s per key. The key is the first `x-forwarded-for` entry, else the socket peer. Health paths are exempt. The limiter is per process and not shared.
 - **Upload back-pressure**: `asyncio.Semaphore(5)` around ingestion and regeneration; excess tasks wait inside `asyncio.create_task`.
 - **Thread safety**: heavy singletons are built under an RLock. Feature-service getters are unlocked but are called from the event-loop thread. The task registry uses a `threading.Lock`; metrics counters have their own locks.
-- **Caching**: Qdrant client via `lru_cache`; `Settings` via `lru_cache`; topic embeddings cached in `topics.embedding` in Mongo. There is no response or embedding cache (`utils/cache.py` is unused).
-- **Memory (512 MB target)**: lazy heavy singletons; streaming chunk generators instead of materialized lists; `del` plus `gc.collect()` after each stage in `RAGSystem`; pypdfium2 instead of pypdf (comment in `document/document_loader.py` cites ~75x heap blow-up with pypdf); bounded `imap` so chunk inputs do not accumulate; uploads streamed to disk in 64 KiB pieces; the upload semaphore.
+- **Caching**: Qdrant client via `lru_cache`; `Settings` via `lru_cache`; topic embeddings cached in `topics.embedding` in Mongo. There is no response or embedding cache.
+- **Memory (512 MB target)**: heavy singletons are built once per process (in a background task at startup, §10); streaming chunk generators instead of materialized lists; `del` plus `gc.collect()` after each stage in `RAGSystem`; pypdfium2 instead of pypdf (comment in `document/document_loader.py` cites ~75x heap blow-up with pypdf); bounded `imap` so chunk inputs do not accumulate; uploads streamed to disk in 64 KiB pieces; the upload semaphore.
 
 ## 10. Background and startup tasks
 
@@ -910,12 +914,13 @@ Most handlers wrap work in `try/except Exception` and re-raise a generic 500. As
 |---|---|---|---|
 | `setup_loki_logging()` | startup | Attach Loki handler if configured | warning, non-fatal |
 | `get_mongo()` + `get_llm_service()` | startup | Warm the cheap singletons (Mongo connect + ping, live LLM: saved choice read once, else env default) | warning, non-fatal; a missing provider key re-raises on first use |
+| `_warm_heavy_singletons` | startup, background task | Builds `RAGSystem` (with `Embedding`, `QdrantDB`, `TopicSearch`) and the question service off the event loop, so the first `/v1/generate-questions` after a restart does not pay 10–30 s; never delays readiness | warning, non-fatal; the objects simply stay lazy. `WARM_HEAVY_SINGLETONS=false` turns it off |
 | `_cleanup_old_tasks` | every 300 s | Remove tasks completed more than 3600 s ago | exceptions caught per sweep so the loop survives |
 | `keep_alive` | every 120 s | `httpx` GET `SELF_API_URL/ping` to avoid free-tier sleep | warning per failure; pings `None/ping` if unset |
 | `keep_alive_qdrant` | every `QDRANT_KEEPALIVE_SECONDS` (1800 s when blank, invalid or at most 0) | `get_qdrant()` then `count(collection, exact=False)` in a thread, to keep the Qdrant cluster from idling | warning per failure; interval parsed defensively |
 | shutdown | on stop | Cancel the three tasks; clients are not closed | — |
 
-**Lazy initialization chain.** The first request that needs RAG runs `get_*_service()` → `get_rag_system()` → `get_qdrant()` (→ `get_embedding()`), `get_topic_search()` (→ `get_mongo()`) and `get_llm_service()`. `RAGSystem.__init__` ensures the collection exists, and the service constructor creates payload indexes. `get_redis()` connects (and degrades if unreachable) for the query service and the agent. Note that `keep_alive_qdrant` also forces `get_qdrant()` / `get_embedding()` on its first tick, so those are initialized within one keep-alive interval even with no traffic.
+**Lazy initialization chain.** With warm-up off, or if it failed, the first request that needs RAG runs `get_*_service()` → `get_rag_system()` → `get_qdrant()` (→ `get_embedding()`), `get_topic_search()` (→ `get_mongo()`) and `get_llm_service()`. `RAGSystem.__init__` ensures the collection exists, and the service constructor creates payload indexes. `get_redis()` connects (and degrades if unreachable) for the query service and the agent. Note that `keep_alive_qdrant` also forces `get_qdrant()` / `get_embedding()` on its first tick, so those are initialized within one keep-alive interval even with no traffic.
 
 ## 11. Testing
 
@@ -927,10 +932,13 @@ Most handlers wrap work in `try/except Exception` and re-raise a generic 500. As
 | `tests/unit/test_document_cleaning.py` | unit | Boilerplate/watermark removal, de-hyphenation, degree repair |
 | `tests/unit/test_rag_filter.py` | unit | A re-implementation of the filter-building logic (does not call `RAGSystem._build_filter`) |
 | `tests/unit/test_paper_questions.py` | unit | `services/paper_questions.py` static checks and dedupe for written paper questions: no LaTeX or figure references, printable characters only, marking schemes in half marks that add up, case parts 1+1+2, assertion-reason labels and options, fingerprint dedupe — no LLM calls |
+| `tests/unit/test_question_context.py`, `test_question_overshoot.py`, `test_question_prompt.py`, `test_option_letters.py` | unit | Question-generation context trimming, first-round over-asking, maths notation rules in the prompt, option-letter stripping |
+| `tests/unit/test_insight_prompts.py`, `test_warmup.py`, `test_rag_payload_batching.py` | unit | Second-person student insight prompts, background warm-up switch, grouped topic payload writes |
+| `tests/test_active_llm.py`, `test_feature_llm.py`, `test_llm_admin.py` | service | Live model switching, model per feature, admin test / activate / reset logic |
 | `tests/test_teacher_agent.py` | service | Agent access control with `MagicMock` deps: id validation, scope resolution, gating, expired sessions, `search_scoped` OR-of-ANDs and fail-closed |
 | `tests/test_api_endpoints.py` | smoke | Calls old unversioned `/ai-insights/...` paths with no assertions |
 | `tests/test_progress.py` | manual script | No `test_` functions; needs live Mongo + OpenRouter |
-| `test_async_upload.py` (repo root) | manual script | Upload/poll against a local server using unversioned paths; outside `tests/` |
+| `scripts/smoke_async_upload.py` | manual script | Upload/poll against a local server; outside `tests/` |
 
 Run locally with `pytest tests/ -v`, lint with `ruff check .`, and type-check with `mypy . --ignore-missing-imports`. CI (`.github/workflows/code-review.yml`, on PRs and pushes to `main`, Python 3.11) runs ruff, then mypy (non-blocking via `|| true`), then pytest.
 
@@ -944,7 +952,7 @@ Run locally with `pytest tests/ -v`, lint with `ruff check .`, and type-check wi
 
 ## 12. Design constraints and known limitations
 
-Technical facts from the code at `e6043c7`:
+Technical facts from the code at `e6043c7`, re-checked against `5f143a1` (items since fixed have been removed):
 
 **Deployment and runtime**
 
@@ -964,27 +972,25 @@ Technical facts from the code at `e6043c7`:
 
 **Validation and response shapes**
 
-11. **`n` validator defect.** `GenerateQuestionsRequest._validate_n` returns a tuple instead of raising, so an out-of-range `n` is not rejected with 422. The tuple reaches the service and fails later. Reproduced with pydantic 2.12.
-12. **Unpollable results.** `GET /v1/upload-status/{id}` builds `DocumentUploadResponse` from the stored result. A completed `regenerate-topics` task (result keys `chunks_processed`, `topics_extracted`, `collection`) and an upload whose loader returned `success: false` ("No text loaded") both fail validation, so polling them returns HTTP 500.
-13. **Agent response shape.** `AgentResponse` has no `task_type` field, so `/v1/ai-agent` drops it (the SSE `result` event keeps it). Legacy `/v1/teacher/create-quiz` always returns `questions: []` because the agent nests questions under `content.questions`.
-14. **Clarified chapter is ignored.** On session continuation, a chapter picked from the clarification options is resolved and then overwritten by `session.get("chapter_ids")` (`services/education_ai_agent.py:process`), so it does not narrow retrieval.
+11. **Unpollable results.** `GET /v1/upload-status/{id}` builds `DocumentUploadResponse` from the stored result. A completed `regenerate-topics` task (result keys `chunks_processed`, `topics_extracted`, `collection`) and an upload whose loader returned `success: false` ("No text loaded") both fail validation, so polling them returns HTTP 500.
+12. **Agent response shape.** `AgentResponse` has no `task_type` field, so `/v1/ai-agent` drops it (the SSE `result` event keeps it). Legacy `/v1/teacher/create-quiz` always returns `questions: []` because the agent nests questions under `content.questions`.
 
 **LLM and embedding layer**
 
-15. **Provider structured-output inconsistency.** Only the OpenRouter provider parses JSON for callers. `QueryService`, `GenerateQuestionService` and parts of `RAGSystem` assume dict responses. The Anthropic provider reads `response_schema.json_schema.description`, which `utils/response_format.py:JsonSchema` does not define, so structured calls error inside the provider (read from code; not runtime-tested).
-16. **No LLM retries or fallback.** Explicit timeout only on OpenRouter (120 s). Error events are bare strings (§8.3).
-17. **Config sharp edges.**
+13. **Provider structured-output inconsistency.** Only the OpenRouter provider parses JSON for callers. `QueryService`, `GenerateQuestionService` and parts of `RAGSystem` assume dict responses. The Anthropic provider reads `response_schema.json_schema.description`, which `utils/response_format.py:JsonSchema` does not define, so structured calls error inside the provider (read from code; not runtime-tested).
+14. **No LLM retries or fallback.** Explicit timeout only on OpenRouter (120 s). Error events are bare strings (§8.3).
+15. **Config sharp edges.**
     - `MONGO_TOPIC_COLLECTION` unset makes `TopicSearch.__init__` call `get_collection(None)`, which raises `TypeError` on pymongo 4.x, so RAG initialization fails.
     - When `QDRANT_VECTOR_SIZE` is unset, `Settings` (384, used for the collection) and `Embedding` (768, used for padding) disagree.
     - `REDIS_DB` is ignored.
 
 **Storage, dependencies and dead code**
 
-18. **Payload overhead.** The full chapter summary is duplicated on every chunk, and `source_file` carries the temp-file UUID prefix.
-19. **Indexes.** Payload indexes are (re)requested by four service constructors, without retry. No MongoDB indexes are managed by the service.
-20. **Dependency drift.** `pypdf` is used but undeclared; `rapidfuzz` and `sse-starlette` are declared but unused; only FastAPI is pinned.
-21. **Dead or stale code.**
-    - `services/ai/*`, `utils/cache.py` and `utils/validators.py` are unwired.
+16. **Payload overhead.** The full chapter summary is duplicated on every chunk, and `source_file` carries the temp-file UUID prefix.
+17. **Indexes.** Payload indexes are (re)requested by four service constructors, without retry. No MongoDB indexes are managed by the service.
+18. **Dependency drift.** `pypdf` is used but undeclared; `rapidfuzz` and `sse-starlette` are declared but unused; only FastAPI is pinned.
+19. **Dead or stale code.**
+    - `services/ai/*` is unwired.
     - `QueryRequest.stream` is required but ignored.
     - The `/` handler lists non-existent endpoints.
     - Upload docstrings in `main.py` and `services/rag.py` describe "4000 chars / 512 chars with 100 overlap", while the code uses word-based windows of 1000/50 and 512/50.

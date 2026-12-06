@@ -76,7 +76,8 @@ Google sign-in needs `VITE_GOOGLE_CLIENT_ID`, and the origin you run on (for exa
 
 ## 📖 Related Documentation
 
-- CLAUDE.md - Tech overview and development commands.
+- [Deployment Guide](./deployment) - Build, environment variables and the GitHub Actions pipeline.
+- [Testing](./testing) - Test commands and what is covered.
 - [project_overview.md](../product/project-overview) - Detailed architecture and feature breakdown.
 - [product.md](../product/product-overview) - Product identity, target audience, and business context.
 

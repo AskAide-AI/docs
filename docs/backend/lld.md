@@ -121,10 +121,10 @@ flowchart TD
     TP --> HEL["helmet() security headers"]
     HEL --> RL{"Global rate limiter 500 req per 5 min per IP"}
     RL -- "over limit" --> R429["429 response"]
-    RL -- "ok or skipped" --> CORS["cors origin true, credentials true"]
+    RL -- "ok or skipped" --> CORS["cors: explicit origin allowlist, credentials true"]
     CORS --> CMP["compression level 6, threshold 10 KB"]
     CMP --> LOG["apiLogger: correlation ID, AsyncLocalStorage context, request and response logging"]
-    LOG --> BODY["express.json, express.urlencoded, express.text"]
+    LOG --> BODY["express.json, cookie-parser, csrfOrigin, express.urlencoded, express.text, sanitizeMongo"]
     BODY --> ROOT{"Root route?"}
     ROOT -- "/ping, /, /health" --> HEALTH["Health handlers"]
     ROOT -- "/api-docs" --> SW["Swagger UI"]
@@ -146,17 +146,17 @@ flowchart TD
 |---|---|---|---|
 | 1 | Proxy trust | `index.js` | `trust proxy` = 1 so rate limiting keys on the real client IP |
 | 2 | Security headers | `index.js` | `helmet()` with defaults |
-| 3 | Global rate limit | `index.js` | 5-minute window, 500 requests per IP, `draft-8` `RateLimit` header, no legacy headers. Skipped for paths starting with `/api-docs`, for `/ping`, and for loopback IPs |
-| 4 | CORS | `index.js` | `origin: true` (reflects the request origin), `credentials: true` |
+| 3 | Global rate limit | `index.js` | 5-minute window, 500 requests per IP, `draft-8` `RateLimit` header, no legacy headers. Skipped for paths starting with `/api-docs` and for `/ping`; loopback IPs are skipped only when `NODE_ENV=development` (`rateLimitSkip.js`) |
+| 4 | CORS | `index.js`, `src/shared/utils/corsAllowlist.js` | Explicit allowlist: `CORS_ORIGINS` (comma-separated) plus `FRONTEND_URL`, plus the Vite dev origins outside production. A request with no `Origin` header (curl, server to server) is allowed as before. `credentials: true`; `Content-Disposition` is exposed so CSV downloads keep their file name |
 | 5 | Compression | `index.js` | Responses above 10 KB, level 6 |
 | 6 | API logger | `src/shared/middleware/apiLogger.middleware.js` | Reuses `x-correlation-id` or generates `req_<timestamp>_<hex>`, echoes it as a response header, seeds AsyncLocalStorage, logs start and finish, queues `ApiLog` documents (see 10.4). Excluded paths: `/api/v1/logs`, `/ping`, `/api-docs`, `/health`, `/robots.txt`, `/favicon.ico`, `/sitemap.xml`, `/.well-known` |
-| 7 | Body parsing | `index.js` | JSON, URL-encoded (`extended: true`), text |
+| 7 | Body parsing, cookies, CSRF check, input sanitising | `index.js` | JSON; `cookie-parser`; `csrfOrigin` (a state-changing request signed in by cookie only must come from an allowed `Origin` or `Referer`, else `403 CSRF_ORIGIN`); URL-encoded (`extended: true`); text; then `sanitizeMongo`, which deletes every key starting with `$` from body, query and params and logs the removed paths (never the values). Dotted keys are kept |
 | 8 | Root routes | `index.js` | `GET /ping` liveness, `GET /` platform probe, `GET /health` (Mongo `readyState`, 503 when not connected), `/api-docs` Swagger UI |
 | 9 | Module router | `routes/v1/index.js` | See section 7 |
 | 10 | Route limiter | module route files | Auth, profile email change, feedback, inline-feedback, admin LLM, public challenge and class-join routes only (see 10.5) |
 | 11 | Authentication | `src/shared/middleware/auth.js` | `auth` rejects with 401, and on success records the user's daily activity (not awaited, see 10.2); `optionalAuth` attaches `req.user` when a valid token exists and never rejects |
 | 12 | Role guard | `src/shared/middleware/auth.js` | Checks `req.user.accountType`; every guard except `isSuperAdmin` also admits `SuperAdmin`. Some routers apply `router.use(auth, guard)` for all routes; a few routes use inline SuperAdmin checks |
-| 13 | Validation | `src/shared/middleware/validate.js` | Joi on `body`, `params`, `query` with `abortEarly: false`, `allowUnknown: true`, `stripUnknown: false`. 67 of 225 route definitions use it; the rest validate inside controllers or services |
+| 13 | Validation | `src/shared/middleware/validate.js` | Joi on `body`, `params`, `query` with `abortEarly: false`, `allowUnknown: true`, `stripUnknown: true` (unknown body keys never reach handlers). 67 of 225 route definitions use it; the rest validate inside controllers or services |
 | 14 | Controller / service | module folders | `asyncHandler` forwards rejections to `errorHandler` |
 | 15 | 404 and errors | `src/shared/middleware/errorHandler.js` | `notFoundHandler` raises `AppError(404, 'NOT_FOUND')`; `errorHandler` logs and responds (see 10.3) |
 
@@ -648,11 +648,15 @@ All of these are built by `ensureIndexes()` at startup. It only creates missing 
 | Cache | Scope | TTL | Invalidation | File |
 |---|---|---|---|---|
 | Study hierarchy (`getAllStudyData`) | In-process `Map`, per instance | 5 min | None on content changes (entries expire by age) | `src/modules/content/services/content.service.js` |
-| Dashboard progress (`getProgress`) | Redis via `cache.js` | 300 s | `invalidateUserProgress` on answer submit | `progress.service.js` |
+| Dashboard progress (`getProgress`) | No-op cache in `progress.service.js` (reads always miss) | n/a | n/a | `progress.service.js` |
+| AI insights (student chapter and subject) | `cache.js` | Until the student's progress there changes, at most 1 day | The key carries the latest `StudentTopicProgress.updatedAt`; the last insight is also kept 7 days as a fallback past the daily limit | `aiInsights.service.js` |
+| AI insights (teacher class) | `cache.js` | 3 h | None | `aiInsights.service.js` |
+| Leaderboards (weekly and per subject) | `cache.js` | 120 s (`LEADERBOARD_CACHE_SEC`) | None | `supporting.service.js` |
+| Daily counters (AI insights, teacher AI generations) | `cache.js` (`cacheIncr`) | Until the next IST midnight | None | `aiInsights.service.js`, `dailyQuota.js` |
 | Admin metrics | None (pass-through `withCache`) | n/a | n/a | `adminMetrics.service.js` |
 | Share-card PNG | Client/CDN via `Cache-Control: public, max-age=86400` | 1 day | n/a | `sessions.controller.js` |
 
-The Redis cache is effectively disabled: `src/shared/utils/cache.js` statically imports `ioredis`, which is not a dependency. `progress.service.js` loads it with a dynamic `import()` inside `try/catch`, so the import fails and a no-op cache is used. Enabling it requires adding `ioredis` and setting `REDIS_URL`.
+`src/shared/utils/cache.js` is the shared cache (`cacheGet`, `cacheSet`, `cacheIncr`, `cacheWrap`). With `REDIS_URL` set it uses Redis through `ioredis` (shared by every instance and surviving restarts, keys prefixed `askaide:`); otherwise, or while Redis is down, it uses an in-process LRU with TTLs (`CACHE_MAX_KEYS`, default 5000, per instance). It never throws: a failure counts as a miss and the caller computes the value, and `cacheWrap` shares one in-flight computation per key. Without `REDIS_URL` the daily counters therefore reset on a restart and are per instance. The per-user progress dashboard cache in `progress.service.js` stays a no-op.
 
 ### 6.6 Data lifecycle
 
@@ -875,15 +879,15 @@ sequenceDiagram
 
 | From | Event | To |
 |---|---|---|
-| none / `completed` / `failed` | `_claimGenerationJob` wins (`findOneAndUpdate` with `status != processing`, upsert) | `processing` |
+| none / `completed` / `failed` | `_claimGenerationJob` wins (`findOneAndUpdate` with `status != processing` or `updatedAt` older than 30 min, upsert) | `processing` (`stage: starting`, then `writing` and `saving`; a heartbeat is written every 30 s while it runs) |
 | `processing` | Both tiers finish, at least one question returned | `completed` (with `lowYieldStreak`, `contentComplete`) |
 | `processing` | AI returned zero questions across both tiers | `failed` ("AI returned no questions"), not counted towards mastery |
-| `processing` | Exception (timeout, non-2xx, no topics, no questions exist) | `failed` with `errorMessage` |
-| `processing`, `updatedAt` older than 5 min | Poll arrives | Restarted in place (guarded by the old `updatedAt`) |
-| `failed` for more than 2 min | Poll arrives | `processing` (auto-recovery); within 2 min the poll returns `failed` |
+| `processing` | Exception (timeout, non-2xx, no topics, no questions exist) | `failed` with `errorMessage`; each failure adds 1 to `failedAttempts`, a success resets it to 0 |
+| `processing`, no heartbeat for 90 s (or, with no heartbeat, `updatedAt` older than 5 min) | Poll arrives | Restarted in place (guarded by the `updatedAt` read) |
+| `failed` for more than 2 min (6 h once `failedAttempts` is 3 or more) | Poll arrives | `processing` (auto-recovery); before that the poll returns `failed` |
 | any | `contentComplete` is true | Poll returns `mastered`; no more generation |
 
-`contentComplete` becomes true when the selection's total question count reaches `QUESTION_HARD_CAP`, or when `lowYieldStreak` reaches `QUESTION_LOW_YIELD_LIMIT`, where a run is low-yield if it inserted fewer than `QUESTION_MIN_NEW_PER_RUN` new questions. The 4-minute AI timeout is deliberately below the 5-minute stale threshold so a hung call fails before a duplicate restart can start (`_callAIService`). The `retry` query flag is passed into `_handleNoQuestions` but not read there; recovery relies on the cooldown.
+`contentComplete` becomes true when the selection's total question count reaches `QUESTION_HARD_CAP`, or when `lowYieldStreak` reaches `QUESTION_LOW_YIELD_LIMIT`, where a run is low-yield if it inserted fewer than `QUESTION_MIN_NEW_PER_RUN` new questions. The 4-minute AI timeout is deliberately below the 5-minute stale threshold (used for jobs with no heartbeat) so a hung call fails before a duplicate restart can start (`_callAIService`). The `retry` query flag is passed into `_handleNoQuestions` but not read there; recovery relies on the cooldown.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -1213,7 +1217,12 @@ Environment is loaded with `dotenv` (`config/server.config.js` and several modul
 | `LOKI_HOST`, `LOKI_USERNAME`, `LOKI_PASSWORD`, `LOKI_BATCHING`, `LOKI_BATCH_INTERVAL` | Optional Grafana Loki shipping (off unless `LOKI_HOST` is set; batching off by default, interval 5 s) | `logger.js` |
 | `API_LOG_FLUSH_INTERVAL_MS`, `API_LOG_FLUSH_THRESHOLD`, `API_LOG_MAX_BUFFER` | ApiLog buffer tuning (2000 ms, 50, 1000) | `apiLogBuffer.js` |
 | `API_LOG_SLOW_MS`, `API_LOG_SAMPLE_RATE` | Slow-request threshold (1000 ms) and sampling rate (1.0) for persisted logs | `apiLogger.middleware.js` |
-| `REDIS_URL` | Redis for `cache.js`; unused while `ioredis` is absent | `cache.js` |
+| `REDIS_URL` | Redis for `cache.js` (shared cache, daily counters); an in-process LRU is used when unset | `cache.js` |
+| `CACHE_MAX_KEYS`, `LEADERBOARD_CACHE_SEC` | In-process cache size (default 5000) and leaderboard cache seconds (default 120) | `cache.js`, `supporting.service.js` |
+| `AI_INSIGHTS_DAILY_LIMIT`, `AI_TEACHER_INSIGHTS_DAILY_LIMIT`, `AI_AGENT_DAILY_LIMIT` | Daily per-user limits: fresh AI insights (default 20), teacher class insights (default 30) and teacher AI generations (default 40). Reset at midnight IST | `aiInsights.service.js`, `dailyQuota.js` |
+| `COOKIE_SAMESITE`, `COOKIE_SECURE`, `COOKIE_DOMAIN` | Auth cookie options (`lax` by default; `Secure` in production; optional domain) | `authCookies.js` |
+| `CORS_ORIGINS` | Extra allowed browser origins, comma-separated | `corsAllowlist.js` |
+| `MAX_STUDENT_LIST` | Cap on `GET /student/get-all` (default 5000) | `user.service.js` |
 
 `.env.example` also lists variables no code reads (`RAZORPAY_*`, `CLOUD_NAME`, `API_KEY`, `API_SECRET`, `MONGODB_URL`, `GOOGLE_CLIENT_SECRET`; `FOLDER_NAME` appears only in commented-out code).
 
@@ -1221,7 +1230,7 @@ Environment is loaded with `dotenv` (`config/server.config.js` and several modul
 
 | Mechanism | Behaviour | File |
 |---|---|---|
-| Token transport | `Authorization: Bearer`. `auth` also looks at `req.cookies.token`, but no cookie parser is installed and the server never sets cookies | `src/shared/middleware/auth.js` |
+| Token transport | `Authorization: Bearer` first, else the httpOnly `aa_at` cookie (`cookie-parser` is mounted; login, Google sign-in, signup, demo sign-in and refresh set `aa_at` and `aa_rt`; logout clears them). `/refresh` and `/logout` take the body token first, else `aa_rt`. A state-changing request signed in by cookie only is origin-checked (`csrfOrigin`) | `src/shared/middleware/auth.js`, `csrfOrigin.js`, `src/shared/utils/authCookies.js` |
 | `auth` | 401 with `error: noToken`, `tokenExpired` or `tokenInvalid`; sets `req.user` to the decoded claims, then calls `recordActivity` (upsert today's `UserActivityDay`, set `User.lastActiveAt`; at most once per user per 15 min, always on the first request of a new IST day; not awaited; a failure is logged and retried on the next request) | `auth.js`, `src/shared/utils/activityTracker.js` |
 | `optionalAuth` | Attaches `req.user` when a valid token is present; never rejects | `auth.js` |
 | Role guards | `isStudent`, `isTeacher`, `isPrincipal`, `isParent`, `isNormalUser`, `isTeacherOrPrincipal` (all also admit `SuperAdmin`), `isSuperAdmin` (only `SuperAdmin`); 403 on mismatch | `auth.js` |
@@ -1272,15 +1281,16 @@ The `approved` flag is changed by `PATCH /admin/metrics/users/:id/approval`; see
 
 ### 10.5 Rate limiting
 
-All limiters use `express-rate-limit` with the default in-memory store, keyed by client IP.
+All limiters use `express-rate-limit` with the default in-memory store, keyed by client IP (the feedback limiter keys a signed-in user by account).
 
 | Limiter | Window | Limit | Applies to | File |
 |---|---|---|---|---|
-| Global | 5 min | 500 | Every request except `/api-docs*`, `/ping`, loopback IPs | `index.js` |
+| Global | 5 min | 500 | Every request except `/api-docs*` and `/ping` (and loopback IPs, only when `NODE_ENV=development`) | `index.js` |
 | `loginLimiter` | 15 min | 10 | `POST /authenticate/login`, `POST /authenticate/google` | `auth.routes.js` |
 | `registerLimiter` | 60 min | 10 | `POST /authenticate/signup` | `auth.routes.js` |
 | `resetLimiter` | 15 min | 5 | `POST /authenticate/reset-password-token`, `POST /authenticate/reset-password` | `auth.routes.js` |
-| `feedbackLimiter` | 60 min | 5 | `POST /feedback` | `supporting/routes/feedback.routes.js` |
+| `feedbackLimiter` | 60 min | 10 per signed-in user, 5 per IP for guests | `POST /feedback` (after `optionalAuth`, which tells the limiter who is asking) | `supporting/routes/feedback.routes.js`, `supporting/feedbackLimit.js` |
+| `resendVerifyLimiter` | 60 min | 3 | `POST /authenticate/resend-verification` | `auth.routes.js` |
 | `reactionLimiter` | 1 min | 10 | `POST /inline-feedback` (after `auth`) | `feedback/routes/inlineFeedback.routes.js` |
 | `testLimiter` | 1 min | 10 | `POST /admin/system/llm/test` (after `auth` + `isSuperAdmin`) | `supporting/routes/llmSystem.routes.js` |
 | `switchLimiter` | 10 min | 5 | `POST /admin/system/llm/active`, `POST /admin/system/llm/reset` | `supporting/routes/llmSystem.routes.js` |
@@ -1304,7 +1314,9 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | Measure | Detail |
 |---|---|
 | Headers | `helmet()` defaults |
-| CORS | Origin reflected, credentials allowed; no cookies are issued by the server |
+| CORS and cookies | Explicit origin allowlist with credentials. The server sets httpOnly auth cookies (`aa_at`, `aa_rt`) alongside the JSON tokens; cookie-only state changes need an allowed `Origin` or `Referer` (`403 CSRF_ORIGIN`). The cookies only reach the API from the app's origin when the API is on the app's own site |
+| Operator injection | `sanitizeMongo` strips `$`-prefixed keys from body, query and params |
+| School data scope | `GET /school` and `GET /school/:id` return only the caller's school unless SuperAdmin; another school's id is a 404 |
 | Passwords | bcrypt cost 10; `password` field `select: false` on `User` |
 | Stored tokens | Refresh tokens, password-reset tokens, email-change codes and challenge claim tokens stored as SHA-256 hashes |
 | Token revocation | Single-use refresh tokens (atomic claim on rotation); revoke-all on password change or reset |
@@ -1312,7 +1324,7 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | Public play and join pages | Challenge questions are served without answers and scored on the server; class join pages show no student names; both are IP rate limited |
 | Uploads | PDF MIME filter and 50 MB limit, memory storage, never written to disk |
 | Log hygiene | Sensitive keys masked, bodies truncated, ApiLog TTL 30 days |
-| Spam controls | Honeypot field and 5-per-hour limiter on public feedback; referral rewards only after 10 answers, only for accounts under 24 h old, capped at 10 per referrer per month; challenge owner emails capped at 10 |
+| Spam controls | Honeypot field and a limiter on public feedback (10 an hour per signed-in user, 5 an hour per IP for guests); referral rewards only after 10 answers, only for accounts under 24 h old, capped at 10 per referrer per month; challenge owner emails capped at 10 |
 | AI Service auth | Shared `x-api-key` on calls built with `correlationHeaders()` |
 
 ### 10.8 Server-side rendering (PDF/PNG)
@@ -1356,14 +1368,14 @@ More detail: [Testing](./development/testing.md).
 
 Runtime and scaling:
 
-1. Single-process design. Background generation, campaign sends, queued post-answer progress updates and fire-and-forget notifications are in-memory promises; a restart loses them. Generation recovers through the 5-minute stale restart and 2-minute failed cooldown; a missed referral activation is settled later by the next answer, the referral screen or the daily job; campaigns stay in `sending` and cannot be re-sent through the API (`sendCampaign` rejects `sending`).
-2. Per-instance in-memory state: rate-limit counters, the study-hierarchy cache, the ApiLog buffer, the per-user progress queue and the activity-tracker throttle map. Running more than one instance would multiply effective rate limits, let caches diverge, allow concurrent progress updates for one user, and run each cron job once per instance (one-time notifications are deduplicated by their unique index; the badge sweep is not).
+1. Single-process design. Background generation, campaign sends, queued post-answer progress updates and fire-and-forget notifications are in-memory promises; a restart loses them. Generation recovers through the heartbeat-based restart (a job with no heartbeat for 90 seconds is restarted by the next poll; 5 minutes for a job with none), the 30-minute takeover of a `processing` job, and the failed-job cooldown (2 minutes, then 6 hours after 3 failures in a row); a missed referral activation is settled later by the next answer, the referral screen or the daily job; campaigns stay in `sending` and cannot be re-sent through the API (`sendCampaign` rejects `sending`).
+2. Per-instance in-memory state: rate-limit counters, the study-hierarchy cache, the shared cache when `REDIS_URL` is unset (leaderboards, AI insights, daily counters), the ApiLog buffer, the per-user progress queue and the activity-tracker throttle map. Running more than one instance would multiply effective rate limits, let caches diverge, allow concurrent progress updates for one user, and run each cron job once per instance (one-time notifications are deduplicated by their unique index; the badge sweep is not).
 3. The global rate limiter is registered before `cors`, so a global 429 carries no CORS headers and browsers report it as a CORS failure (`index.js`).
 4. `DBConnection()` runs inside the `app.listen` callback, so the port accepts traffic before MongoDB is connected; Mongoose buffers queries until then.
 5. Graceful shutdown flushes API logs and closes the HTTP server but does not close the Mongo connection or wait for background tasks (10 s failsafe exit).
 6. Each PDF/PNG render launches its own Chromium instance; there is no browser pool.
-7. The Redis cache is a no-op (6.5); admin metrics and leaderboards run full aggregations on every request.
-8. Time zones are mixed: the badge sweep cron uses server local time while the notification cron is pinned to IST; streaks, daily challenges, activity days, notification grouping, the weekly leaderboard and the time-of-day badges use IST; the referral monthly cap uses UTC calendar months; dashboard "today" stats use server-local midnight (`progress.service.js`).
+7. Admin metrics run full aggregations on every request; the leaderboards are cached for 2 minutes (6.5).
+8. Time zones are mixed: the badge sweep cron uses server local time while the notification cron is pinned to IST; streaks, daily challenges, activity days, notification grouping, the weekly leaderboard and the time-of-day badges use IST; the referral monthly cap uses UTC calendar months; the student dashboard's "today" stats use the IST day (`progress.service.js`).
 
 Data integrity:
 
@@ -1377,9 +1389,8 @@ Data integrity:
 
 Defects present at this commit:
 
-16. `getTeacherClassInsights` reads `req.user._id`, but the JWT claims carry `id`, so `GET /topic-progress/teacher/class-insights` fails with 500.
-17. `goalService.recordProgress` has no callers, so `Goal.currentProgress` is never advanced on the server.
-18. The `retry` query parameter of the batch endpoint is not used by `_handleNoQuestions`.
+16. `goalService.recordProgress` has no callers, so `Goal.currentProgress` is never advanced on the server.
+17. The `retry` query parameter of the batch endpoint is not used by `_handleNoQuestions`.
 
 Integration and tooling:
 

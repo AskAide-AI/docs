@@ -6,7 +6,7 @@ sidebar_position: 410
 
 # AskAide AI - Deployment
 
-**Last Updated:** 2026-11-01 (Redis caching removed — it is not a dependency of the backend)
+**Last Updated:** 2026-12-06 (shared cache: Redis optional through `REDIS_URL`; auth cookie and CORS settings added)
 
 ---
 
@@ -123,7 +123,8 @@ docker-compose logs -f api
 - [ ] AI_ENDPOINT (base URL only) and AI_SERVICE_API_KEY configured
 - [ ] QUESTION_PREFETCH_AHEAD, QUESTION_MIN_NEW_PER_RUN, QUESTION_LOW_YIELD_LIMIT, QUESTION_HARD_CAP configured for question generation
 - [ ] Rate limiting configured appropriately
-- [ ] CORS origins updated for production domains
+- [ ] `CORS_ORIGINS` (and `FRONTEND_URL`) list every production browser origin; cookie settings (`COOKIE_SAMESITE`, `COOKIE_DOMAIN`) match how the app and API are hosted
+- [ ] `REDIS_URL` set if more than one instance runs (otherwise caches and daily counters are per instance)
 
 ---
 

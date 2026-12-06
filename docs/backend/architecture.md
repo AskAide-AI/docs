@@ -9,11 +9,12 @@ sidebar_position: 300
 ## Request Lifecycle
 
 ```
-Request → helmet → rateLimiter (500 req/5min, skip /api-docs /ping localhost)
-  → cors (origin:true, credentials:true)
+Request → helmet → rateLimiter (500 req/5min, skip /api-docs /ping; localhost only in development)
+  → cors (explicit origin allowlist, credentials:true)
   → compression (level 6, threshold 10KB)
   → apiLogger (Winston, custom — not morgan)
-  → bodyParser (json + urlencoded + text)
+  → bodyParser (json, cookie-parser, CSRF origin check, urlencoded, text)
+  → sanitizeMongo (strips $-operator keys)
   → Auth middleware (JWT) → Role guard → Joi validator
   → Controller → Service → Mongoose → MongoDB
   → Response (sendSuccess wrapper)
@@ -50,7 +51,7 @@ src/modules/<name>/
 | Path | Contents |
 |------|----------|
 | `src/shared/models/` | User, Profile, OTP, UserActivityDay models |
-| `src/shared/utils/` | `sendSuccess()`, `AppError`, Winston logger, mail, Google Sheets, `cache.js` (Redis), WhatsApp, validation helpers, `ensureIndexes.js` (builds schema indexes at startup), `activityTracker.js` (daily-active rows) |
+| `src/shared/utils/` | `sendSuccess()`, `AppError`, Winston logger, mail, Google Sheets, `cache.js` (Redis when `REDIS_URL` is set, else in-process LRU), `csv.js`, `academicYear.js`, `transaction.js`, WhatsApp, validation helpers, `ensureIndexes.js` (builds schema indexes at startup), `activityTracker.js` (daily-active rows) |
 | `src/shared/middleware/` | Auth, logger, error handler, Joi validation |
 | `src/shared/jobs/` | keep-alive cron (the badge and notification schedulers live in their modules' `jobs/` folders) |
 

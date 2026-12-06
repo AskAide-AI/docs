@@ -6,8 +6,8 @@ sidebar_position: 450
 
 # AskAide AI - Database Schema
 
-**Last Updated:** 2026-11-18  
-**Database:** MongoDB with Mongoose ODM (65 registered models)
+**Last Updated:** 2026-12-06  
+**Database:** MongoDB with Mongoose ODM (69 registered models)
 
 ---
 
@@ -35,7 +35,9 @@ User ──→ Referral (one code) ──→ referrals[] (invited friends)
 User ──→ Challenge (from one Session) ──→ (N) ChallengeAttempt
 User (teacher) ──→ TeacherClass (join link) ──→ (N) TeacherStudent (joinedVia)
 User ──→ (N) Notification, (N) UserActivityDay
-School ──→ (N) FeeStructure, FeeInvoice, FeePayment, AttendanceDay, TimetableVersion, MarkSheet, ReportCard, Notice, TcCertificate
+School ──→ (N) FeeStructure, FeeInvoice, FeePayment, AttendanceDay, TimetableVersion, MarkSheet, ReportCard, Notice, TcCertificate, PromotionRun
+Student ──→ (N) StudentYear (one per finished school year)
+Section ──→ classTeacherId ──→ User (teacher)
 ```
 
 ---
@@ -57,6 +59,9 @@ School ──→ (N) FeeStructure, FeeInvoice, FeePayment, AttendanceDay, Timeta
 | name | String | REQUIRED | Display name |
 | active | Boolean | DEFAULT: true | Account active flag |
 | approved | Boolean | DEFAULT: true | Set to `true` at signup; SuperAdmin can toggle it from `/admin` |
+| emailVerified | Boolean | no default | `false` after an email signup until the confirmation link is clicked; `true` for Google signups and after a confirmed email change. Accounts created before 2026-11-19, and imported ones, have no value and are never asked |
+| emailVerifyTokenHash | String | `select: false`, sparse index | SHA-256 of the single-use confirmation token (the token itself is only in the email) |
+| emailVerifyExpires | Date | `select: false` | The link works until this time (7 days after it is sent) |
 | emailOptOut | Boolean | DEFAULT: false | Opted out of emails |
 | additionalDetails | ObjectId | REF: Profile, REQUIRED | Profile document |
 | class | [ObjectId] | REF: Class | Classes the student can practise |
@@ -65,8 +70,8 @@ School ──→ (N) FeeStructure, FeeInvoice, FeePayment, AttendanceDay, Timeta
 | admissionNo | String | MAX: 30, DEFAULT: null | School admission number, set for school-imported students. Unique per school (partial index on `schoolId` + `admissionNo`) |
 | sectionId | ObjectId | REF: Section | Class list the student is on (attendance, marks and billing check entries against it) |
 | leftSchoolAt | Date | DEFAULT: null | Set when a TC is issued (cleared if the principal cancels it); the student keeps their history but gets no new attendance or fee bills |
-| studentRecord | Object | OPTIONAL | School record printed on the TC and report card: `dateOfBirth`, `gender` (Male, Female, Other), `fatherName`, `motherName`, `guardianName`, `category` (General, SC, ST, OBC, EWS), `nationality`, `admissionDate`, `admissionClass`, `pen` (11 digits), `apaar` (12 digits). There is deliberately no Aadhaar field |
-| loginSlipAt | Date | DEFAULT: null | Set for a parent or student login issued on a printed password slip; only these accounts accept the loose slip ID |
+| studentRecord | Object | OPTIONAL | School record printed on the TC and report card: `dateOfBirth`, `gender` (Male, Female, Other), `fatherName`, `motherName`, `guardianName`, `category` (General, SC, ST, OBC, EWS), `nationality`, `admissionDate`, `admissionClass`, `pen` (11 digits), `apaar` (12 digits), `address` (MAX 300, one line). There is deliberately no Aadhaar field |
+| loginSlipAt | Date | DEFAULT: null | Set for a parent or student login issued on a printed password slip; only these accounts accept the loose slip ID. With `lastLoginAt` it gives the slip state: `new`, `not-used` (no sign-in since the slip) or `using`; an account that has signed in but has no slip counts as `using` |
 | isDemo | Boolean | DEFAULT: false | Account of the public demo school. Rebuilt nightly, never emailed, excluded from metrics, cannot change its identity |
 | lastLoginAt | Date | | Last login |
 | loginCount | Number | DEFAULT: 0 | Logins |
@@ -98,7 +103,9 @@ School ──→ (N) FeeStructure, FeeInvoice, FeePayment, AttendanceDay, Timeta
 |--------|------|-------------|-------------|
 | schoolName | String | REQUIRED | School name |
 | schoolCode | String | REQUIRED, UNIQUE | School code |
-| address, phone, email, website, board | String | | Contact and board details |
+| address, phone, email, website, board | String | | Contact and board details (the letterhead on receipts, TCs and report cards). Saved by `PUT /school/:id` |
+| currentAcademicYear | String | DEFAULT: null, MATCH `YYYY-YY` | The year every school screen opens on (for example `2026-27`). `null` means the calendar default, with the year starting in April (India time). Moved on by a year-end promotion and restored by its undo |
+| mediums | [String] | ENUM (UDISE+ list), DEFAULT: [] | Medium or media of instruction: English, Hindi, Assamese, Bengali, Bodo, Gujarati, Kannada, Kashmiri, Konkani, Malayalam, Manipuri, Marathi, Nepali, Odia, Punjabi, Sanskrit, Sindhi, Tamil, Telugu, Urdu, Other |
 | isDemo | Boolean | DEFAULT: false | The public demo school (rebuilt nightly, excluded from metrics) |
 | kind | String | ENUM, DEFAULT: school | `school`, or `independent` for the private school created for a self-signed-up teacher's first class link |
 | ownerTeacherId | ObjectId | REF: User | Teacher who owns an `independent` school |
@@ -114,6 +121,8 @@ School ──→ (N) FeeStructure, FeeInvoice, FeePayment, AttendanceDay, Timeta
 | name | String | REQUIRED | Section name (A, B, C) |
 | schoolId | ObjectId | REF: School, REQUIRED | School reference |
 | classId | ObjectId | REF: Class, REQUIRED | Class reference |
+| medium | String | ENUM (same list as `School.mediums`) or null, DEFAULT: null | Medium of instruction for this section; null means the school's own |
+| classTeacherId | ObjectId | REF: User, DEFAULT: null | The class teacher (a teacher or principal of the same school). Once set, only they and the principal mark the day's attendance; marks also admit the subject's timetabled teacher |
 | isActive | Boolean | DEFAULT: true | Soft delete flag |
 
 **Indexes:** `{ schoolId, classId, name }` (unique compound)
@@ -207,11 +216,18 @@ School ──→ (N) FeeStructure, FeeInvoice, FeePayment, AttendanceDay, Timeta
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | chapterId | ObjectId | REF: Chapter, REQUIRED | Chapter reference |
-| status | String | ENUM | pending, processing, completed, failed |
-| questionsGenerated | Number | DEFAULT: 0 | Count of questions |
-| error | String | | Error message if failed |
-| startedAt | Date | | Processing start time |
-| completedAt | Date | | Completion time |
+| questionType | String | REQUIRED | mcq, fillblanks |
+| difficulty | String | REQUIRED | Normalised difficulty |
+| status | String | ENUM, DEFAULT: processing | processing, completed, failed |
+| stage | String | ENUM, DEFAULT: starting | What a `processing` run is doing: starting, writing (the AI call), saving. Returned in the poll response |
+| errorMessage | String | | Error message if failed |
+| contentComplete | Boolean | DEFAULT: false | The selection is tapped out (yield-based mastery) |
+| lowYieldStreak | Number | DEFAULT: 0 | Consecutive runs that added too few new questions |
+| failedAttempts | Number | DEFAULT: 0 | Consecutive failed runs. At 3 the auto-retry waits 6 hours instead of 2 minutes; any successful run resets it |
+| lastHeartbeat | Date | DEFAULT: null | Written every 30 s by the process running the job. No beat for 90 s means the process died and the job is restarted. Missing on jobs started before heartbeats existed |
+| createdAt, updatedAt | Date | AUTO | A `processing` job whose `updatedAt` is over 30 minutes old can be claimed again |
+
+**Indexes:** `{ chapterId, questionType, difficulty }` (unique): at most one job per selection, which makes the atomic claim race-safe
 
 ---
 
@@ -342,10 +358,10 @@ A teacher's class join link (`/join/:code`).
 |--------|------|-------------|-------------|
 | email | String | REQUIRED | User email |
 | otp | String | REQUIRED | 6-digit OTP |
-| expiresAt | Date | REQUIRED | Expiration time |
-| verified | Boolean | DEFAULT: false | Verification status |
+| attempts | Number | DEFAULT: 0 | Wrong tries so far |
+| createdAt | Date | DEFAULT: now (per document) | Creation time; also drives the expiry |
 
-**Indexes:** TTL index on `expiresAt`
+**Indexes:** TTL index on `createdAt` (5 minutes). This is the only OTP model: the auth module re-exports it, and `createdAt` is a per-document default so each code expires 5 minutes after its own creation.
 
 ---
 
@@ -776,13 +792,18 @@ A SuperAdmin message put into users' notification bells. Sending writes one `ann
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | userId | ObjectId | REF: User, REQUIRED | Student reference |
-| date | Date | REQUIRED | Challenge date |
-| questionsToSolve | Number | DEFAULT: 10 | Target questions |
-| questionsSolved | Number | DEFAULT: 0 | Questions completed |
-| completed | Boolean | DEFAULT: false | Challenge completion flag |
+| date | String | REQUIRED | India (IST) day, `YYYY-MM-DD` |
+| questions | [ObjectId] | REF: Question | The challenge's questions (multiple choice only for new challenges) |
+| subjectId, chapterId, topicId | ObjectId | | What the challenge practises |
+| subjectName, chapterName, topicName | String | | Names shown on the card |
+| difficulty | String | ENUM, DEFAULT: Medium | Easy, Medium, Hard |
+| totalQuestions | Number | DEFAULT: 5 | Questions in the challenge |
+| completed | Boolean | DEFAULT: false | Set once, by a guarded update (`completed: false` in the filter), so a repeat cannot overwrite the first result |
+| score | Number | DEFAULT: 0 | Computed on the server from the stored correct answers; a client-sent `isCorrect` is ignored |
+| answers | [Object] | | One per challenge question, as scored: `questionId`, `selectedOption`, `selectedAnswer`, `isCorrect`, `timeSpent` |
 | completedAt | Date | | Completion timestamp |
 
-**Indexes:** `{ userId, date }` (unique compound)
+**Indexes:** `{ userId, date }` (unique compound), `{ userId, createdAt: -1 }`
 
 ---
 
@@ -797,6 +818,30 @@ A SuperAdmin message put into users' notification bells. Sending writes one `ann
 | npsScore | Number | MIN: 0, MAX: 10 | Net Promoter Score |
 | feedbackText | String | | Optional comments |
 | createdAt | Date | AUTO | Timestamp |
+
+---
+
+### Feedback
+**File:** `src/modules/supporting/models/feedback.model.js`
+
+A private message to the team from the public feedback page or the in-app report buttons. It may come from someone with no account. The database is the source of truth; a Google Sheet append is a best-effort mirror.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| name | String | REQUIRED, MAX: 200 | Sender name |
+| email | String | MAX: 200, DEFAULT: '' | Optional email |
+| message | String | REQUIRED, MAX: 5000 | The message |
+| userId | ObjectId | REF: User, DEFAULT: null | Set when the sender was signed in |
+| source | String | ENUM, DEFAULT: public_link | public_link, in_app, question_report |
+| category | String | ENUM, DEFAULT: '' | The type chip: wrong_question, app_problem, hard_to_understand, idea; empty for older rows |
+| context | Object | | Short strings: `path` (300), `questionId` (100), `sessionId` (100), `version` (40), `device` (200, a summary such as "Android Chrome 126, 390x844", never a raw user agent or IP), `error` (300, a message only, no stack) |
+| replyNumber | String | MAX: 10, DEFAULT: '' | 10-digit mobile for a reply. Stored only for Teacher and Principal senders; never for students |
+| status | String | ENUM, DEFAULT: new | new, in_progress, resolved, archived |
+| adminNote | String | MAX: 2000 | SuperAdmin's note |
+| handledBy, handledAt | ObjectId, Date | | Who last updated it, and when |
+| createdAt, updatedAt | Date | AUTO | Timestamps |
+
+**Indexes:** `{ status, createdAt: -1 }`, `{ createdAt: -1 }`, plus single-field indexes on `userId`, `source`, `category` and `status`. A SuperAdmin can delete a row permanently.
 
 ---
 
@@ -823,8 +868,8 @@ These models back the school modules (fees, attendance, timetable, notices, grad
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | schoolId | ObjectId | REF: School, REQUIRED | School |
-| academicYear | String | REQUIRED | For example `2026-27` |
-| classId | ObjectId | REF: Class | Class it is for (null for all) |
+| academicYear | String | REQUIRED, MATCH `YYYY-YY` | For example `2026-27` (any common spelling is accepted on input and stored this way) |
+| classId | ObjectId | REF: Class | Class it is for. Required when a structure is created; bills are refused for students of another class (`WRONG_CLASS`). Structures saved before this rule, and the demo school's, may have null (billable to anyone) |
 | name | String | REQUIRED | Structure name |
 | lines | [Object] | REQUIRED, at least 1 | Each line: `headId` (REF: FeeHeadMaster), `name`, `amountPaise`, `type` |
 | totalPaise | Number | REQUIRED, INTEGER | Sum of the lines per year |
@@ -846,7 +891,7 @@ One bill: one student, one structure, one instalment.
 |--------|------|-------------|-------------|
 | schoolId, studentId | ObjectId | REF: School, User, REQUIRED | Owner |
 | structureId | ObjectId | REF: FeeStructure, REQUIRED | Source structure |
-| academicYear | String | REQUIRED | Year |
+| academicYear | String | REQUIRED, MATCH `YYYY-YY` | Year |
 | installmentNo | Number | DEFAULT: 1 | Instalment number |
 | totalPaise | Number | REQUIRED, INTEGER | Bill amount |
 | concessionPaise | Number | DEFAULT: 0 | Concession and advance discount |
@@ -859,6 +904,8 @@ One bill: one student, one structure, one instalment.
 | generatedBy, cancelledBy | ObjectId | REF: User | Who generated and who cancelled |
 | cancelReason, cancelledAt | String, Date | | Cancellation record |
 | replacesInvoiceId | ObjectId | REF: FeeInvoice | Reserved for bill replacement; the current code does not write it |
+
+The stored row has no student name. Invoice and defaulter list responses add `studentName`, `admissionNo` and `classSection` (looked up from the student's record, blank if it is gone) so the fee counter can show names.
 
 **Indexes:** `{ schoolId, status, dueDate }`, `{ schoolId, studentId, academicYear }`
 
@@ -972,7 +1019,7 @@ Period register (only when period tracking is on), one per day and period.
 ### AbsenteeEvent
 **File:** `src/modules/attendance/models/absenteeEvent.model.js`
 
-Absence-message outbox. A row is queued per absent or half-day student with a Hindi and an English message. No sender job is wired yet, so rows stay `PENDING`.
+Absence-message outbox. The day register queues one row per absent or half-day student with a Hindi message (in Devanagari script) and an English one, both naming the child. Nothing sends them from the server: the office reads them on the attendance screen, sends each from its own phone through a `wa.me` link, and marks it sent.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
@@ -980,7 +1027,8 @@ Absence-message outbox. A row is queued per absent or half-day student with a Hi
 | date | Date | REQUIRED | Day |
 | kind | String | ENUM, REQUIRED | ABSENT, HALFDAY |
 | messageHi, messageEn | String | REQUIRED | Message text |
-| status | String | ENUM, DEFAULT: PENDING | PENDING, SENT, FAILED |
+| status | String | ENUM, DEFAULT: PENDING | PENDING, SENT, FAILED. The office's "mark sent" sets SENT |
+| sentAt, sentBy | Date, ObjectId | DEFAULT: null | When the office marked it sent, and who (REF: User) |
 | idempotencyKey | String | REQUIRED, UNIQUE | One row per student, section and day |
 
 **Indexes:** `{ schoolId, status, date }`
@@ -1004,7 +1052,7 @@ One row per school.
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | schoolId | ObjectId | REF: School, REQUIRED | School |
-| academicYear | String | REQUIRED | Year |
+| academicYear | String | REQUIRED, MATCH `YYYY-YY` | Year |
 | term | String | DEFAULT: Annual | Term name |
 | effectiveFrom | Date | REQUIRED | Start of the version's term |
 | status | String | ENUM | DRAFT, PUBLISHED |
@@ -1078,7 +1126,7 @@ One row when a parent has seen a notice ("seen by").
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | schoolId | ObjectId | REF: School, REQUIRED | School |
-| academicYear | String | REQUIRED | Year |
+| academicYear | String | REQUIRED, MATCH `YYYY-YY` | Year |
 | name | String | REQUIRED, MAX: 80 | Plan name (for example Term 1) |
 | exams | [Object] | REQUIRED, at least 1 | Each exam: `key` (MAX 30), `name` (MAX 60), `maxMarks` (MIN 1), `weightage` (0 to 100) |
 | status | String | ENUM, DEFAULT: DRAFT | DRAFT, PUBLISHED, LOCKED. LOCKED freezes all sheets and cards |
@@ -1133,13 +1181,13 @@ Transfer certificate record. A BLOCKED row is kept as a paper trail for each ref
 |--------|------|-------------|-------------|
 | schoolId, studentId | ObjectId | REQUIRED | Scope |
 | tcNo | String | REQUIRED | Certificate number, unique per school |
-| academicYear | String | REQUIRED | Year |
+| academicYear | String | REQUIRED, MATCH `YYYY-YY` | Year |
 | duesSnapshotPaise | Number | REQUIRED, INTEGER | Open dues at the time of the request |
 | status | String | ENUM | PENDING (a teacher's request waiting for the principal), ISSUED, BLOCKED, REJECTED, CANCELLED |
 | reason | String | REQUIRED, 5 to 500 chars | Reason for the request |
 | requestedBy | ObjectId | REF: User | Who asked for the TC |
 | issuedBy, issuedAt, overrideBy | ObjectId, Date | REF: User | Who issued the TC and when, and who overrode the dues block |
-| rteDues | Boolean | DEFAULT: false | Classes 1 to 8 with dues: the TC is issued anyway (Right to Education Act) and the dues stay on the fee record |
+| rteDues | Boolean | DEFAULT: false | Classes 1 to 8 with dues, or a student whose class is unknown: the TC is issued anyway (Right to Education Act) and the dues stay on the fee record |
 | approvedBy, approvedAt | ObjectId, Date | | The principal's approval |
 | rejectedBy, rejectedAt, rejectReason | ObjectId, Date, String | | A rejected request and why |
 | cancelledBy, cancelledAt, cancelReason | ObjectId, Date, String | | A cancelled TC and why. The TC number is never reused |
@@ -1170,6 +1218,45 @@ Append-only log of changes to a student's school record.
 | prefix | String | DEFAULT: TC, MAX: 8 | TC number prefix |
 | counter | Number | DEFAULT: 0 | Advanced with atomic `$inc` |
 | updatedBy | ObjectId | REF: User | Last editor |
+
+### PromotionRun
+**File:** `src/modules/onboarding/models/promotionRun.model.js`
+
+One row per year-end promotion of a school: the summary the principal sees and the handle undo works from.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| schoolId | ObjectId | REF: School, REQUIRED | School |
+| fromYear, toYear | String | REQUIRED, MATCH `YYYY-YY` | The year finished and the year started |
+| status | String | ENUM, DEFAULT: DONE | DONE, UNDONE |
+| counts | Object | | `promoted`, `detained`, `passedOut` |
+| createdSectionIds | [ObjectId] | REF: Section | Sections the run created, so undo can remove the ones still unused |
+| previousSchoolYear | String | DEFAULT: null | `School.currentAcademicYear` before the run, restored by undo |
+| runBy, undoneBy | ObjectId | REF: User | Who ran and who undid it |
+| undoneAt | Date | DEFAULT: null | When it was undone |
+| createdAt, updatedAt | Date | AUTO | Undo is allowed for 30 days after `createdAt` |
+
+**Indexes:** `{ schoolId, fromYear }` (unique, partial: only `DONE` rows, so one live run per school and year)
+
+### StudentYear
+**File:** `src/modules/onboarding/models/studentYear.model.js`
+
+One row per student per finished school year: where the student was and what the promotion decided. Written by the promotion run, deleted only by its undo.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| schoolId, studentId | ObjectId | REF: School, User, REQUIRED | Scope |
+| academicYear | String | REQUIRED, MATCH `YYYY-YY` | The finished year |
+| classId, sectionId | ObjectId | REF: Class, Section, REQUIRED | Where the student was |
+| sectionLabel | String | REQUIRED | The section as text (for example `9th-A`), so it reads right after a rename |
+| outcome | String | ENUM, REQUIRED | PROMOTED, DETAINED, PASSED_OUT |
+| toClassId, toSectionId | ObjectId | DEFAULT: null | Where the student went (null for PASSED_OUT) |
+| before | Object | | The user fields the run changed (`class`, `leftSchoolAt`), so undo restores them exactly |
+| runId | ObjectId | REQUIRED | The `PromotionRun` it belongs to |
+| decidedBy | ObjectId | REF: User, REQUIRED | The principal who ran it |
+| createdAt | Date | AUTO | When |
+
+**Indexes:** `{ schoolId, studentId, academicYear }` (unique: one decision per student per year, which also stops a second run), `{ schoolId, academicYear, sectionId }`, `{ runId }`
 
 ---
 
@@ -1216,12 +1303,20 @@ Database indexes are critical for query performance. The following indexes have 
 { sessionId: 1 }
 { userId: 1, createdAt: -1 }
 { userId: 1, subjectId: 1, chapterId: 1, difficulty: 1 }
+
+// Leaderboards: the weekly one filters on createdAt alone, the subject one on subjectId
+{ createdAt: -1 }
+{ subjectId: 1, userId: 1, questionId: 1 }
+
+// One answer per question per session (a replayed answer batch cannot be saved twice)
+{ sessionId: 1, questionId: 1 }  // unique
 ```
 
 **Purpose:**
 - Fast retrieval of user answers for sessions
 - Optimized for progress calculations and dashboard aggregations
 - Supports filtering by subject, chapter, and difficulty
+- The unique `{ sessionId, questionId }` index backs the server's own check that drops answers already saved. A database that still holds duplicate rows cannot build it until they are removed with the dry-run-by-default script `src/modules/progress/scripts/dedupeUserAnswers.js` (`--apply` writes)
 
 ---
 

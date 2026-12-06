@@ -6,13 +6,15 @@ sidebar_position: 390
 
 # AskAide AI - Testing
 
-**Last Updated:** 2026-10-10
+**Last Updated:** 2026-12-06
 
 ---
 
 ## Current Status
 
-> ✅ **Tests are implemented.** 53 test files exist across 23 of the 27 modules, covering announcement, attendance, auth, challenge, content, demo, fees, gradebook, notice, notification, onboarding, parent, principal, progress, question-paper, questions, quiz, referral, school, supporting, teacher, timetable and user. Most test a service with mocked models; a few test a controller or mount a real router (see [Route Tests](#route-tests)).
+> ✅ **Tests are implemented.** 71 test files exist: 63 across 23 of the 27 modules and 8 for shared code in `src/shared/tests/` (academic year helper, cache, cookie auth and CSRF check, CSV, daily quota, the OTP model, rate-limit skip, operator-key stripping). The modules covered are announcement, attendance, auth, challenge, content, demo, fees, gradebook, notice, notification, onboarding, parent, principal, progress, question-paper, questions, quiz, referral, school, supporting, teacher, timetable and user. Most test a service with mocked models; a few test a controller or mount a real router (see [Route Tests](#route-tests)).
+
+**Continuous integration.** A GitHub Actions workflow runs `npm test` on Node 22 on every push and pull request to `main`, and every Monday at 09:00 IST (so dependency breakage shows up without a push). It needs no database or API keys. `npm run lint` also runs but does not block: it still reports unused-variable errors. CI does not gate the deploy.
 
 ---
 
@@ -155,6 +157,21 @@ describe('Quiz Service', () => {
 | Referral | `referral.service.test.js` | Signup attribution, activation at 3 answers, monthly cap, practice-paper credits |
 | Challenge | `challenge.service.test.js` | Create from session, server-side scoring, claim tokens, referral credit |
 | Notification | `notification.service.test.js` | Grouping per day, one-time events, list, unread count, mark read |
+| Notification | `notificationScheduler.test.js` | Day 1, 3 and 7 comeback nudges (first, at-risk, comeback), returning students skipped |
+| Auth | `shared/tests/cookieAuth.test.js` | httpOnly cookies set and cleared, refresh and logout from the cookie, `CSRF_ORIGIN` check |
+| Auth | `auth.service.test.js`, `shared/tests/otpModel.test.js` | Soft email confirmation link (single use, expiry, resend), one OTP model with a per-document `createdAt` |
+| Shared | `sanitizeMongo.test.js`, `rateLimitSkip.test.js` | `$` keys stripped from body, query and params; loopback skips the limiter only in development |
+| Shared | `cache.test.js`, `dailyQuota.test.js`, `aiInsights.service.test.js` | Cache fallback and single in-flight computation, daily limits, AI insight cache and `AI_DAILY_LIMIT` |
+| Shared | `academicYear.test.js`, `csv.test.js` | One spelling for an academic year, CSV escaping and formula guard |
+| Fees | `fees.service.test.js` | Class-scoped structures (`WRONG_CLASS`), transactional reconcile and refund, ledger CSV, student fields on invoice rows |
+| Attendance | `attendance.service.test.js` | Registers, locks, absence messages in both languages, mark-sent |
+| School | `sectionTeacher.service.test.js`, `school.service.test.js` | Who may write attendance and marks, school scoping, saving the letterhead fields, academic year and medium |
+| Onboarding | `promotion.service.test.js`, `promotion.routes.test.js` | Year-end promotion, keep back, pass out, undo, `PLAN_CHANGED` |
+| Onboarding | `studentExport.service.test.js`, `studentLogin.service.test.js` | UDISE+ CSV, slip status for accounts that signed in without a slip |
+| Demo | `demoRebuild.test.js` | Rebuild retries, half-built demo repair, `/demo/status` fields |
+| Questions | `bulkGenerate.test.js` | Bulk generation takes over dead jobs, skips repeat failures |
+| Progress | `dailyChallenge.service.test.js` | Server-side scoring, atomic completion, repeat returns the first result |
+| Supporting | `feedbackLimit.test.js`, `supporting.service.test.js` | Feedback type, context and reply number, per-user rate limit, delete, leaderboard cache |
 
 ---
 
@@ -170,7 +187,7 @@ describe('Quiz Service', () => {
 - No coverage thresholds configured
 - Tests use mocked DB — no `mongodb-memory-server` in-memory integration tests
 
-**Modules without tests:** `ai-assistant`, `campaign`, `feedback`, `goal` (15/19 modules = 79% have tests).
+**Modules without tests:** `ai-assistant`, `campaign`, `feedback`, `goal` (23/27 modules = 85% have tests).
 
 ---
 
@@ -192,7 +209,7 @@ describe('Quiz Service', () => {
 
 | Metric | Current | Target |
 |--------|---------|--------|
-| Modules with tests | 15/19 (79%) | 19/19 (100%) |
+| Modules with tests | 23/27 (85%) | 27/27 (100%) |
 | Service method coverage | ~40% | 70%+ |
 | Controller coverage | 1 controller, 4 route files | 50%+ |
 | Integration tests | 0 | 3 critical flows |

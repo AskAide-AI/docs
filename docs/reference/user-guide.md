@@ -28,6 +28,7 @@ Welcome to **AskAide AI**, the AI-powered education platform designed for Indian
   - [Settings](#settings)
   - [Try Now (No Signup)](#try-now-no-signup)
   - [Free Paper Generator](#free-paper-generator-no-signup)
+  - [CBSE Previous-Year Papers](#cbse-previous-year-papers-no-signup)
   - [Blog & SEO Pages](#blog--seo-pages)
 - [Teacher Guide](#teacher-guide)
   - [Teacher Signup](#teacher-signup)
@@ -82,7 +83,7 @@ Welcome to **AskAide AI**, the AI-powered education platform designed for Indian
 1. Visit the AskAide AI platform URL
 2. Click **Sign Up** (or open a link someone shared with you: a friend's invite, a friend's challenge, or your teacher's class link)
 3. Sign up with your email or with **Continue with Google**. You are signed in straight away
-4. Verify your email address
+4. Confirm your email address. If you signed up with email, we send a confirmation link. Open it when you can; until then a slim banner at the top of the app offers **Resend**, and nothing is blocked
 5. Complete your profile (class, subjects, school)
 
 > **Students:** If your teacher shared a class link (it looks like `.../join/ABC123`), open it and tap **Join the class**. If you don't have an account yet, sign up first; you are added to the class when you come back to the link page.
@@ -92,6 +93,8 @@ Welcome to **AskAide AI**, the AI-powered education platform designed for Indian
 > **Teachers:** You can create your own free teacher account (see [Teacher Signup](#teacher-signup)). If your school already set you up, use the login details or invite link from your school admin.
 
 > **Who can sign up:** Only **Student** and **Teacher** accounts can be created at sign-up. Parent, principal and admin accounts are set up by your school or by AskAide.
+
+**Keep me signed in:** on the login page, leave **Keep me signed in** ticked to stay signed in on this device. Untick it on a shared computer and you are signed out when you close the browser.
 
 **Passwords:** a new password (at sign-up, when you reset it, or when you change it) needs at least 8 characters, including at least one letter and one number.
 
@@ -146,12 +149,14 @@ Study sessions are the core learning experience. You practice MCQ and fill-in-th
 #### During a Study Session
 
 - Questions appear one at a time
-- **MCQ:** Select the correct option from A/B/C/D
-- **Fill-in-the-blank:** Type your answer in the text field
+- **MCQ:** Select the correct option (the options are shown without letters)
+- **Fill-in-the-blank:** Type your answer in the text field. Capital letters, extra spaces and small differences such as `CO₂` and `CO2` are accepted
+- The question number (for example Q 3/10) and the progress bar sit under the title, with a visible **Report** button next to the question if something looks wrong
 - After answering, you'll see:
   - ✅ Correct / ❌ Incorrect indicator
-  - **Explanation** for the correct answer
+  - **Explanation** for the correct answer. A right answer moves on by itself after a moment; a wrong answer keeps its full explanation on screen until you tap **Next**, and **Report this answer** reports exactly that question
   - **Related topic** link for deeper study
+- Every 10 answers the session pauses so you can choose **Continue** or **Finish**
 - Click **Next** to proceed to the next question
 
 #### Session Summary
@@ -162,8 +167,10 @@ At the end of each session:
 - Time taken
 - Breakdown by topic/difficulty
 - Points earned
-- Any badge you just earned (shown first, then the result card)
-- A **Challenge on WhatsApp** button (**Challenge a friend** on small phones), pinned at the bottom of the result card so you can tap it without scrolling. See [Challenge a Friend](#challenge-a-friend).
+- The result card comes first. Any badge you just earned follows as its own card
+- The topics you got less than half right this session, with a **Practise these** button (or **Practise again**) as the main action
+- A one-line rating question when you leave the results (you can choose **Not now**)
+- A **Challenge on WhatsApp** button (**Challenge a friend** on small phones) as a secondary action. See [Challenge a Friend](#challenge-a-friend).
 
 Every answer is saved the moment you give it, so closing the tab mid-session doesn't lose your progress.
 
@@ -180,16 +187,23 @@ Your dashboard is the home screen after login. It gives you an at-a-glance view 
 | **Daily Streak** | Current consecutive-day login/study streak |
 | **Streak Freeze Status** | Whether you have a freeze available |
 | **Badges Earned** | Recent badge acquisitions |
-| **Daily Challenge** | Today's special challenge question |
-| **Activity Chart** | Weekly study time visualization (bar/line chart) |
+| **Daily Challenge** | Today's special challenge: play it and finish it right on the dashboard. It is the main start button; **Start Practicing** shows only when there is no challenge to start |
+| **Activity Chart** | Today's and this week's activity, from your real sessions (days follow India time) |
+| **All time** numbers | Lifetime totals are labelled **All time** so they are not mistaken for today's |
 | **Mastery Overview** | Topic mastery distribution (Weak → Mastered) |
 | **Quick Actions** | Start study session, take quiz, view progress |
 
 #### Daily Challenges
 
 - A new challenge appears every day
+- Your answers are marked by the server when you finish, so the score is the real one
 - Attempt it to earn bonus points and maintain your streak
 - Challenges rotate across subjects
+
+#### Dashboard Tour and Help
+
+- A short tour of the dashboard runs the first time you open it (once per account, with a **Skip** button). Use **Help → Take the tour again** to see it again
+- **Help** on the dashboard (and a floating **Help** button on phones) opens a short form to send feedback or report a problem. See [Getting Help](#getting-help)
 
 #### Activity Charts
 
@@ -270,6 +284,10 @@ Track your mastery level for every topic across subjects.
 - Average accuracy
 - Time invested
 
+#### AI Insights
+
+The chapter and subject views include a short written insight that speaks to you directly ("you are strong in…, your next step is…") and ends with a **Practise** button. An insight is reused until your progress in that chapter changes, and each student gets a limited number of fresh insights per day. If you reach the limit you see the last insight again, or a message that new ones are ready tomorrow (the limit resets at midnight India time).
+
 ---
 
 ### Gamification
@@ -281,7 +299,7 @@ AskAide AI keeps you motivated through gamification features.
 - Study every day to build your streak
 - Each consecutive day adds +1 to your streak
 - Missing a day resets the streak (unless you use a **Streak Freeze**)
-- If you practised in the last 7 days but not yet today, you get a streak reminder in the bell each evening at 5 pm (India time). See [Notifications](#notifications)
+- If you go quiet, you get one reminder on day 1, day 3 and day 7 of the quiet spell (at 7 pm India time), and none after that until you come back. See [Notifications](#notifications)
 
 #### Streak Freezes
 
@@ -373,7 +391,7 @@ The **bell** shows what's new: a friend played your challenge, a friend joined w
 - **Where the bell is:** in the sidebar on desktop, in the top bar on public pages, and next to the greeting on the student dashboard on phones. On phones, the **Menu** tab in the bottom bar also shows the number of unread notifications, and the menu has a **Notifications** row
 - A red number on the bell shows how many are unread. It updates about every minute while AskAide is open
 - Tap the bell to open the list (a sheet from the top on phones, a panel next to the bell on desktop). Opening it marks everything as read. Tap a notification to go to the related page
-- **Streak reminder:** each evening at 5 pm (India time), if you practised in the last 7 days but not today, you get one reminder. It says **Your N-day streak ends tonight** if your streak is still alive, or **Pick up where you left off** if it has lapsed. Tapping it opens Study
+- **Comeback reminder:** if you have not opened AskAide for a day, you get one reminder at 7 pm (India time) on day 1, day 3 and day 7 of being away, and then no more until you come back (opening the app resets the count). It says **Your N-day streak ends tonight** if your streak is still alive, **Pick up where you left off** if it has lapsed, or **Your first 5 questions are waiting** if you have not practised yet. It names your last chapter, and for Class 10 and 12 it counts down to the board exams. Tapping it opens Study
 - **Homework reminder:** when a teacher reminds you about a quiz set as homework, you get one reminder for that quiz, with its due day. Tapping it opens your quizzes
 - Similar notifications from the same day are grouped, for example "Kabir and 2 others played your challenge"
 - When something new arrives while you're using the app, a short pop-up appears. Pop-ups stay quiet while you're in a practice session or a quiz
@@ -451,7 +469,7 @@ Open **Settings** from the **Account** section of the sidebar (on phones, from t
 | Section | What you can do |
 |---------|-----------------|
 | **Account** | See your name, email and account type; **View Profile** opens your Profile |
-| **Appearance** | Choose **Light** or **Dark** theme |
+| **Appearance** | Choose the **Light**, **Dark** or **Notebook** (blue pen on white ruled paper) theme |
 | **Sound Effects** | Turn sounds on or off, and play a test sound |
 | **Account Actions** | **Sign Out** |
 
@@ -491,6 +509,19 @@ Generate exam papers instantly — no account required.
 > **Note:** Assertion-reason, 2/3/5-mark and case-based questions are written specially for paper printing and are shown only after they have been reviewed; a new chapter starts with just MCQ and fill-in-the-blank. A generator draft is kept on your device, so a reload or a later signup resumes it.
 
 > **Tip:** Signing in (free) keeps your papers in history, autosaves your edits and lets you share the paper as a PDF.
+
+---
+
+### CBSE Previous-Year Papers (No Signup)
+
+AskAide hosts the official CBSE board papers for **Class 10 and Class 12** (2022 to 2026) as free PDFs, with CBSE's marking scheme (the answers) next to each paper where CBSE published one.
+
+1. Open **CBSE Previous-Year Question Papers** from the homepage footer or the Class 10 and 12 pages
+2. Pick your class, then your subject
+3. Tap a paper to open the PDF, or **Answers · marking scheme** for the official answers to the same set
+4. After a paper, practise the chapters where you lost marks, free. If you come back from a paper without an account, a small card offers a 10-question check across five chapters that names your weakest one
+
+> AskAide is an independent practice website and is not part of CBSE. The papers are the ones CBSE published on cbse.gov.in.
 
 ---
 
@@ -576,7 +607,7 @@ Only student accounts can join a class link.
 
 **Option A — From Question Bank:**
 1. Click **Add from Question Bank**
-2. Filter by chapter, topic, difficulty
+2. Filter by chapter, topic, difficulty (leave the chapter filter empty to search every chapter of the subject)
 3. Select questions (checkboxes)
 4. Click **Add Selected**
 
@@ -591,7 +622,8 @@ Only student accounts can join a class link.
 
 #### Publishing a Quiz
 
-- **Draft** → **Published** makes it visible to students
+- **Draft** → **Published** makes it visible to students. There is one **Publish** button, in the header
+- A published quiz whose deadline has passed shows as **Closed** in your quiz list, and the counts at the top (draft, published, closed) cover the whole list
 - Set an **available from** and **deadline** date/time
 - Students see it in their quiz list once published
 
@@ -631,7 +663,7 @@ Each row shows when the student was last reminded. If you have the parent's numb
 
 Generate exam-ready question papers with a custom difficulty mix, or exact counts per question type.
 
-1. Click **Paper Generator** in the sidebar
+1. Click **Paper Generator** in the sidebar. A teacher who signed up on their own can use it through their class links
 2. Configure:
    - **Class & Subject**
    - **Chapters** to include — see how many questions of each type are ready
@@ -794,7 +826,7 @@ Admins manage the entire school's data on the platform.
 #### Editing a School
 
 1. Click on the school name in the list
-2. Edit fields as needed
+2. Edit fields as needed (name, code, address, board, phone, email and website; they appear on printed receipts, transfer certificates and report cards)
 3. Click **Update**
 
 #### Deleting a School
@@ -882,7 +914,7 @@ Sections group students within a class (e.g., Class 10 — Section A, B, C).
 
 #### Editing/Deleting Sections
 
-- Click a section to edit its name or class
+- Click a section to edit its name or class. A principal can also set a section's medium of instruction, and pick its class teacher (see [Attendance, Timetable & Gradebook](#attendance-timetable--gradebook))
 - Delete a section (students are unlinked, not deleted)
 
 ---
@@ -1027,8 +1059,8 @@ School Ops runs a school's day-to-day work in one place: fees, the day book, att
 | Role | Can do |
 |------|--------|
 | **Teacher** | Collect fees and see the day book, mark attendance, enter marks, see your own timetable and cover duties, request transfer certificates, post notices |
-| **Principal** | Everything a teacher can do, plus refunds, fee concessions, the staff register, approving cover, publishing report cards, approving transfer certificates and overriding their dues block, the school's UPI settings, and parent and student logins |
-| **Admin** | Everything, plus setup: fee heads and fee structures, exam plans, timetable setup, and bulk student import |
+| **Principal** | Everything a teacher can do, plus refunds, fee concessions, the staff register, approving cover, publishing report cards, approving transfer certificates and overriding their dues block, the school's UPI settings, parent and student logins, class teachers, year-end promotion, CSV exports, and the setup for their own school: fee heads and structures, exam plans, timetable setup, the school year and bulk student import |
+| **Admin** | Everything, for any school |
 
 ### Principal Today
 
@@ -1042,13 +1074,17 @@ The Fees screen has **Collect**, **Billing**, **Receipts** and, for admins, **Se
 - **Pending UPI:** on the **Day book** screen, parents' "I've paid" claims wait here. Check your bank, then **Confirm** or **Reject** (a reason is required, and the parent sees it)
 - **Settings** (principals): save the school's own UPI ID and the name parents should see in their UPI app. Without a UPI ID, parents see "Pay at the school office"
 - **Advance and several months:** one payment can cover several months or pay ahead for later months. The school gets one receipt for the whole payment
-- **Billing:** generate invoices for a fee structure
+- **Billing:** generate invoices for a fee structure. Every fee structure belongs to one class, and Billing warns you (and will not generate) if the section you pick is in a different class
+- **School year & medium** (principals, under **Settings**): pick the school year the screens open on (the year changes on 1 April by default) and the medium or media of instruction; with more than one medium, set each section's medium. Years are always written as two consecutive years, such as 2026-27
 - **Receipts:** look up any receipt by its number and print it. Principals can refund a payment (a reason of at least 5 characters is required) and apply a concession
-- **Day book:** the day's collections and receipts, on its own screen
+- **Day book:** the day's collections and receipts, on its own screen. Principals can **Download fee ledger (all cashiers)** as a CSV for the chosen dates
+- Invoice and defaulter lists show the student's name, admission number and class and section, so the fee counter can see who a bill is for
 
 ### Attendance, Timetable & Gradebook
 
 - **Attendance:** **Mark** the day's register (and period marking where the school uses it). **Day view** shows the day's absentees. The **Staff** register is for principals
+- **Parent messages:** marking a child absent or half-day queues a short message (in Hindi or English) naming the child. Tap the **WhatsApp** button next to it, press send in WhatsApp, then tap **Mark sent**. Nothing is sent by AskAide itself, so there is no messaging cost
+- **Class teachers** (principals): pick a class teacher for each section. Once one is set, only that teacher (or the principal) can mark the day's attendance for the section; with none set, every teacher of the school can. Marks can also be entered by the teacher timetabled for that subject in the section
 - **Timetable:** the **Cover** tab (principals) shows who is absent and who is free to cover, and lets the principal approve covers. **Setup** (admin) holds the weekly slot grid
 - **Gradebook:** teachers use **Enter marks** for exams. Admins set up **Plans** (exam plans). Principals publish **Report cards**, which then appear on parents' School card
 
@@ -1061,14 +1097,27 @@ The Fees screen has **Collect**, **Billing**, **Receipts** and, for admins, **Se
 - A principal can use **Edit details** to fill in or correct the student's date of birth, parents' names, category, nationality, first admission, PEN and APAAR ID. They print on the TC and report card. AskAide never stores Aadhaar numbers
 - Print the TC from the **TC** tab
 
+### Year-End Promotion
+
+Principals move the whole school up a class once a year from **School Ops → Promotion**.
+
+1. Pick the school year you are closing. The screen lists every section with where its students will go: **9th-A → 10th-A** (a missing section is created for you), or **passes out** for the school's highest class
+2. Tick any student who should **stay back** in the same class
+3. If a blocker is shown (for example the next class is not set up yet), fix it first
+4. Confirm. Everyone moves in one step, the school year moves on, and each student's card keeps a list of their finished school years. Attendance, marks and fee records of the old year are not changed
+5. Changed your mind? **Undo promotion** works for 30 days, for the latest promotion only. If the class lists changed after you opened the screen, nothing is written and you are asked to review again
+
+Students who pass out leave the class lists, like a transfer certificate, but their history stays.
+
 ### Student Import
 
 Admins add a school's students from **School Ops → Import**.
 
 1. Pick the school and upload an **Excel (.xlsx)** or **CSV** file. An old `.xls` file is not read: open it in Excel and save it as `.xlsx` or CSV first
-2. The file needs a header row with at least a name column and an admission number column. Class, section and parent phone columns are also read. Optional record columns (date of birth, gender, father, mother, guardian, category, nationality, admission date and class, PEN, APAAR) are saved on the student's record
+2. The file needs a header row with at least a name column and an admission number column. Class, section and parent phone columns are also read. Optional record columns (date of birth, gender, father, mother, guardian, category, nationality, admission date and class, PEN, APAAR, address) are saved on the student's record
 3. Check the preview, then import. Up to 500 rows go in at a time, and rows with problems are listed with the reason
 4. Importing the same file again does not create duplicates. For students already on AskAide it only fills blank record fields and never overwrites what is saved
+5. **Download student list (UDISE+)** (principals) gives a CSV of every student still at the school, ordered by class, section and name, laid out for the UDISE+ census. Blank means not entered, and Aadhaar numbers are never included
 
 ### Logins & Notices
 
@@ -1104,6 +1153,8 @@ Open **Logins → Students**, pick a section, and print slips for its students s
 | **Parent can't see child** | Ask your school office to check that your child is on a class list and that your parent login is linked to them |
 | **Parent slip login doesn't work** | Type the Login ID and Password exactly as printed. If the slip is lost or old, ask the school office for a new one |
 | **Can't sign up as a parent or principal** | Only Student and Teacher accounts can be created at sign-up. Ask your school office for your account |
+| **Email confirmation banner won't go away** | Open the link in your confirmation email, or tap **Resend** on the banner for a new one (a link works once and lasts 7 days) |
+| **"You've used today's AI insights" or a daily limit message** | AI insights and the teacher AI assistant have a daily limit per person. It resets at midnight India time; until then you see your last insight again |
 | **Password rejected** | A new password needs at least 8 characters, including one letter and one number |
 | **AI generates wrong content** | Edit the generated content before publishing; provide more specific prompts |
 | **Quiz results not showing** | Ensure quiz is submitted (not just saved); check analytics tab |
@@ -1115,11 +1166,11 @@ Open **Logins → Students**, pick a section, and print slips for its students s
 
 ### Getting Help
 
-- **In-app help:** Click the **?** icon on any page
+- **In-app help:** Click **Help** on the dashboard, or the floating **Help** button on phones. Pick what happened (something is wrong, an app problem, hard to understand, or an idea); the page, app version and device are added for you, and teachers and principals can leave a WhatsApp number for a reply. A **Report this problem** button also appears on error pages
 - **Email:** contact@askaide.in
-- **Report a bug:** Use the feedback form in Settings
+- **Report a question:** tap **Report** next to the question in a practice session
 
 ---
 
-*Last updated: October 2026*
+*Last updated: December 2026*
 *Platform version: AskAide AI v1.0*

@@ -7,7 +7,7 @@ sidebar_position: 90
 # AskAideAI - Project Overview
 
 > **EdTech Platform for AI-Powered Adaptive Learning**
-> Last Updated: October 10, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -72,6 +72,7 @@ src/
 │   │   ├── Login.jsx
 │   │   ├── Signup.jsx
 │   │   ├── FitGoogleLogin.jsx
+│   │   ├── ConfirmEmail.jsx / EmailVerifyBanner.jsx
 │   │   ├── ForgotPassword.jsx
 │   │   ├── UpdatePassword.jsx
 │   │   ├── ProtectedRoute.jsx
@@ -116,9 +117,12 @@ src/
 │   │   ├── ChallengePlay.jsx / ChallengeResults.jsx
 │   │   ├── JoinClass.jsx
 │   │   ├── info/          # About, Pricing, How it works
+│   │   ├── PyqPage.jsx    # CBSE previous-year papers (index, class, subject)
 │   │   └── FeedbackForm.jsx
 │   │
 │   ├── teacher/           # Teacher analytics, class links, AI generator, quizzes
+│   ├── school-ops/        # Fees, attendance, timetable, gradebook, TC, notices, logins, promotion, import, print pages
+│   ├── ui/                # Shared components (Button, Field, Modal, Tabs, ...)
 │   ├── notifications/     # NotificationBell, NotificationCenter, NotificationToaster
 │   ├── profile/           # NameEditor, EmailChanger
 │   │
@@ -142,7 +146,8 @@ src/
 ├── contexts/              # React contexts (Theme, Sound)
 ├── constants/             # App constants (badges, fonts)
 ├── utils/                 # Helpers (analytics, attribution, tryChoice, ...)
-└── __tests__/             # Vitest files (52)
+├── styles/                # tokens.css, components.css, themes/ (light, dark, notebook)
+└── __tests__/             # Vitest files (129)
 ```
 
 ---
@@ -155,6 +160,7 @@ src/
 |---------|--------|-------------|
 | Email/Password Login | ✅ Done | Standard authentication with JWT; token refreshed once across tabs |
 | Google Sign-In | ✅ Done | Login and sign-up with Google |
+| Keep me signed in | ✅ Done | Unchecked, the sign-in ends when the browser closes |
 | User Registration | ✅ Done | Sign up and get signed in straight away |
 | Teacher Self-Signup | ✅ Done | `/signup?role=teacher` creates a teacher account |
 | Forgot Password | ✅ Done | Email-based password reset |
@@ -287,7 +293,7 @@ All API calls now flow through a centralized axios instance with:
 ## 6. Current State Summary
 
 ### ✅ Completed (Production Ready)
-1. Full authentication flow with email verification
+1. Full authentication flow with email confirmation (a soft check that blocks nothing)
 2. AI-powered question practice with retry logic
 3. Comprehensive progress tracking with AI insights
 4. Complete admin panel for school management
@@ -298,7 +304,7 @@ All API calls now flow through a centralized axios instance with:
 ### ⚠️ Needs Improvement
 1. SuperAdmin preview of teacher analytics still renders mock data (`src/mocks/teacherData.js`)
 2. TypeScript migration (files are .jsx, not .tsx)
-3. More comprehensive test coverage (52 Vitest files today)
+3. More comprehensive test coverage (129 Vitest files and 1,460 tests today, run in CI on every push)
 
 ### 📊 Technical Debt Addressed
 - ✅ Env vars now use `import.meta.env` (Vite compatible)
@@ -315,7 +321,7 @@ All API calls now flow through a centralized axios instance with:
 | **Student** | Default | Study, Progress, Dashboard, Profile |
 | **Parent** | Elevated | + Parent Dashboard (student oversight) |
 | **Teacher** | Elevated | + Teacher Dashboard (class analytics, class links, AI generator, quizzes, question papers) |
-| **Principal** | Elevated | + Principal Dashboard (school-scoped analytics) |
+| **Principal** | Elevated | + Principal Dashboard (school-scoped analytics) and School Ops, including setting up their own school |
 | **SuperAdmin** | Full | + Admin Panel (full system management) |
 
 ---
@@ -326,6 +332,7 @@ All API calls now flow through a centralized axios instance with:
 ```env
 VITE_API_URL=http://localhost:4000/api/v1
 ```
+Production is served from Cloudflare Pages and deployed by a GitHub Actions workflow; see the [Deployment Guide](../development/deployment.md).
 
 ### Build Commands
 ```bash

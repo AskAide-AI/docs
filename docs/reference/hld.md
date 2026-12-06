@@ -6,7 +6,7 @@ sidebar_position: 580
 
 # AskAide AI — System High-Level Design
 
-> **Verified against:** `frontend` @ `75ce259`, `Backend` @ `bf8e7df`, `ai-service` @ `e6043c7` (all `main`), 2026-09-26. Updated for the Backend and frontend changes through `Backend` @ `3b4489a` and `frontend` @ `ee0b6db` (2026-10-10): referrals, challenge a friend, teacher class links, in-app notifications, profile name and email change, single-use refresh tokens, per-answer saving.
+> **Verified against:** `frontend` @ `75ce259`, `Backend` @ `bf8e7df`, `ai-service` @ `e6043c7` (all `main`), 2026-09-26. Updated for the Backend and frontend changes through `Backend` @ `3b4489a` and `frontend` @ `ee0b6db` (2026-10-10): referrals, challenge a friend, teacher class links, in-app notifications, profile name and email change, single-use refresh tokens, per-answer saving. Updated again through `Backend` @ `a517e28`, `frontend` @ `d42433b` and `ai-service` @ `5f143a1` (2026-12-04): httpOnly auth cookies with an origin check, confirm-your-email, cached AI insights with daily AI limits, school operations (year-end promotion, class teachers, academic year and medium, absence alerts, fee and UDISE+ CSV exports), CBSE previous-year papers, model per AI feature, and the frontend's move to Cloudflare Pages.
 > Component-level detail lives in the LLDs: [Frontend LLD](../frontend/lld.md) · [Backend LLD](../backend/lld.md) · [AI Service LLD](../ai-service/lld.md).
 
 ## 1. Purpose and scope
@@ -55,8 +55,8 @@ Roles are the Backend's `accountType` values (`src/shared/middleware/auth.js`). 
 |---|---|
 | Student (and `NormalUser`) | Chapter-wise practice sessions, quizzes, streaks, badges, daily challenges, weekly leaderboard, AI learning insights, challenge-a-friend links, Refer & Earn, joining a teacher's class by link, notification bell |
 | Teacher | Self-signup (email or Google), class join links, class dashboards, quizzes, question papers, AI assistant for quizzes, worksheets, notes and assignments, notification bell |
-| Principal | School, section and teacher management for their own school, school-level dashboards |
-| Parent | Linked children's progress |
+| Principal | School, section and teacher management for their own school, school-level dashboards, school operations: attendance with class teachers and WhatsApp absence alerts, fees, timetable, gradebook, student import and records, year-end promotion, fee-ledger and UDISE+ CSV exports |
+| Parent | Linked children's progress and the child's school view (attendance, fee receipts, report cards, notices) |
 | SuperAdmin | Curriculum and chapter PDF ingestion, user approval, feedback moderation, campaigns, platform metrics, live LLM selection (AI System tab) |
 
 Visitors who are not signed in can use the public pages and Try Now, play a friend's challenge (`/c/:code`) and open a class link's join page (`/join/:code`); signing up afterwards links that play or class to the new account.
@@ -69,7 +69,7 @@ Visitors who are not signed in can use the public pages and Try Now, play a frie
 | Embedding providers (`EMBEDDING_PROVIDERS` fallback chain) | AI Service | Chunk, topic and query vectors | Falls through to the next provider; all failing blocks ingestion and retrieval |
 | Qdrant (Qdrant Cloud per code comments) | AI Service | Vector store for chapter chunks | Ingestion, generation and AI assistant fail |
 | MongoDB (Atlas per code comments) | Backend, AI Service | System of record | Platform down; Backend `/health` returns 503 |
-| Redis (optional) | AI Service | Teacher-assistant clarification sessions | Falls back to an in-process dictionary |
+| Redis (optional) | AI Service, Backend | AI Service: teacher-assistant clarification sessions. Backend: the AI insight cache and daily AI-limit counters | AI Service falls back to an in-process dictionary; the Backend falls back to process memory (per instance) |
 | SendGrid (HTTPS API, not SMTP) | Backend | OTP, password reset, email-change codes, challenge and referral emails, campaign email | Signup verification, resets and email changes fail; in-app notifications still work |
 | Google Identity | Frontend, Backend | Google Sign-In; Backend verifies the ID token | Google login unavailable; email login unaffected |
 | Google Sheets | Backend | Best-effort mirror of feedback submissions | None for users; mirror skipped |
@@ -116,7 +116,7 @@ flowchart TB
 
 | Component | Platform (source) | Process model | Keep-alive / notes |
 |---|---|---|---|
-| Frontend | Cloudflare Pages (`scripts/generate-sitemap.mjs` comments) | Static files | `npm run build` generates `sitemap.xml` and `_redirects`, runs `vite build`, then prerenders about 500 public routes. `_redirects` forces trailing slashes on prerendered routes and falls back `/*` to `/index.html` |
+| Frontend | Cloudflare Pages (since 2026-12-02) | Static files, uploaded by a GitHub Actions workflow on every push to `main` and after each weekly chapter-content refresh | `npm run build` generates `sitemap.xml` and `_redirects`, runs `vite build`, then prerenders about 500 public routes. `_redirects` forces trailing slashes on prerendered routes and falls back `/*` to `/index.html` |
 | Backend | Render (code comments: trust proxy, SIGTERM on deploy, free-tier sleep) | One Node process (`node index.js`), no cluster | node-cron self-ping of `/ping` every 14 min; Chromium child processes per PDF/PNG render |
 | AI Service | Render, 512 MB instance (code comments) | One uvicorn process, no `--workers` | Self-ping every 120 s (`SELF_API_URL`), Qdrant keep-alive every `QDRANT_KEEPALIVE_SECONDS` (default 1800 s) |
 | MongoDB | Managed (Atlas per comments) | Shared by Backend and AI Service | Backend pool 10–50, `secondaryPreferred` reads |
@@ -124,7 +124,7 @@ flowchart TB
 | Docs site | GitHub Pages | Static Docusaurus build | `.github/workflows/deploy.yml` in this repo |
 
 - None of the service repos contains a Dockerfile, Procfile or `render.yaml`; service configuration lives in the hosting dashboards.
-- CI exists only in `ai-service` (GitHub Actions: ruff, mypy, pytest).
+- CI runs on GitHub Actions in every service repo on each push and pull request to `main`: lint, tests and (frontend) build; the AI Service runs ruff and pytest. The backend and AI Service deploy from `main` on Render whether or not CI passed; the frontend deploy workflow runs its tests first, so a failing test blocks that deploy.
 - `AI_SERVICE_API_KEY` must hold the same value in the Backend and the AI Service. The Backend reaches the AI Service through `AI_ENDPOINT` (base URL only; call sites append `/v1/...`). The Frontend reaches the Backend through `VITE_API_URL` (includes `/api/v1`).
 
 ## 5. Data architecture
@@ -138,7 +138,7 @@ flowchart TB
 | MongoDB, AI Service collections | AI Service | AI Service (Backend for conversations via API) | `agent_generations`, `conversations`, `messages`; topic embedding cache fields on `topics`; `chaptertopics` via the sync endpoint |
 | Qdrant | AI Service | AI Service | One point per chapter chunk: chunk text, chapter summary, topic tags, class/subject/chapter ids as strings of the Mongo ObjectIds (keyword-indexed) |
 | Redis (optional) | AI Service | AI Service | `agent_session:*` clarification state, 30 min TTL |
-| Browser | Frontend | Frontend | Access and refresh tokens, answer and quiz retry queues, first-touch attribution (invite code, UTMs), a guest's pending challenge claim and pending class join (`localStorage`), post-logout redirect reason (`sessionStorage`), service-worker caches |
+| Browser | Frontend, Backend | Frontend | Access and refresh tokens (also set by the Backend as httpOnly cookies, see 8.1), answer and quiz retry queues, first-touch attribution (invite code, UTMs), a guest's pending challenge claim and pending class join (`localStorage`), post-logout redirect reason (`sessionStorage`), service-worker caches |
 | Local disk | Backend, AI Service | — | Rotating log files (ephemeral on Render); AI temp upload files, deleted after ingestion |
 
 - **Chapter PDFs are not stored.** The Backend buffers the upload in memory (50 MB limit) and forwards it; the AI Service writes it to a temp file for ingestion and then deletes it. After ingestion the Qdrant index is the only copy of chapter content.
@@ -311,6 +311,8 @@ sequenceDiagram
     BE-->>FE: data
 ```
 
+The Backend caches each insight (a student's chapter and subject insights until their progress changes, at most a day; a teacher's class insight for 3 hours) and caps how many fresh insights a user can request per day. Past the cap the last insight is shown again, or the call returns `429 AI_DAILY_LIMIT`. Teacher-assistant generation has its own daily cap. Limits reset at midnight IST; the cache and counters live in Redis when available, otherwise in process memory. The student insight prompts speak to the student as "you".
+
 ### 7.5 Authentication and session renewal
 
 ```mermaid
@@ -374,7 +376,7 @@ A teacher creates a link for a class + subject (+ section) with `POST /teacher-c
 
 | Layer | Mechanism |
 |---|---|
-| User authentication | Backend-issued JWTs: access token (default 2h) and refresh token (default 30d). Refresh tokens are stored as SHA-256 hashes, single-use (each refresh claims the old token atomically and issues a new one), capped at 10 active per user and revoked on password change or reset. Google Sign-In verifies the Google ID token server-side. Email OTP for verification and password reset; a login-email change takes effect only after a 6-digit code sent to the new address is confirmed, and the old address is told |
+| User authentication | Backend-issued JWTs: access token (default 2h) and refresh token (default 30d). Login, signup and refresh also set them as httpOnly cookies (`aa_at`, and `aa_rt` scoped to the auth routes); a cookie-authenticated write must come from an allowed origin (`403 CSRF_ORIGIN`), while Bearer-header requests are unaffected. "Keep me signed in" unticked ends the sign-in when the browser closes. New email signups get a confirm-your-email link; nothing is blocked while it is unconfirmed. Refresh tokens are stored as SHA-256 hashes, single-use (each refresh claims the old token atomically and issues a new one), capped at 10 active per user and revoked on password change or reset. Google Sign-In verifies the Google ID token server-side. Email OTP for verification and password reset; a login-email change takes effect only after a 6-digit code sent to the new address is confirmed, and the old address is told |
 | Public growth links | Challenge play and class join pages work without login but are rate-limited per IP; challenge questions are served without answers and scored on the server; a guest's play can only be claimed with its single-use claim token; only brand-new accounts can be credited to an inviter |
 | Authorization | Enforced in the Backend by role guards and per-resource checks. Frontend route guards only shape the UX |
 | Service-to-service | Shared API key on every Backend → AI Service call. The AI Service has no end-user identity and treats the Backend as its only trusted caller; teacher content scope is enforced in retrieval filters |
@@ -418,7 +420,7 @@ All Backend jobs are `node-cron` schedules started when `index.js` imports them,
 |---|---|---|
 | Keep-alive (`src/shared/jobs/keepAlive.js`) | Every 14 min | Pings the Backend's own `/ping` so the free-tier instance does not sleep |
 | Achievement sweep (`supporting/jobs/achievementScheduler.js`) | Daily 11:35 (server time) | Re-checks every user's badges as a safety net for the real-time badge check |
-| Daily notifications (`notification/jobs/notificationScheduler.js`) | Daily 17:00 IST (`Asia/Kolkata`) | Sends one gift reminder to each referred friend who joined 1–7 days ago and is still short of 3 answers (settling the gift instead if they already reached it), and one-time class report / certificate notifications to teachers whose class links reached them |
+| Daily notifications (`notification/jobs/notificationScheduler.js`) | Daily 17:00 IST (`Asia/Kolkata`), plus a student comeback nudge at 19:00 IST | At 17:00: sends one gift reminder to each referred friend who joined 1–7 days ago and is still short of 3 answers (settling the gift instead if they already reached it), and one-time class report / certificate notifications to teachers whose class links reached them. At 19:00: a student who has been away gets one nudge on day 1, 3 and 7 since their last visit, and none after that until they return |
 
 Notifications from user actions (challenge plays, friends joining, gifts, badges, class joins) are written immediately, not by a job. Notifications appear in the in-app bell, which polls for the unread count.
 
@@ -428,7 +430,7 @@ Each service runs as a **single instance with a single process**, and both backe
 
 | Service | Per-process state | What breaks with more than one instance or worker |
 |---|---|---|
-| Backend | Rate-limit counters, study-hierarchy cache, API-log buffer, cron jobs (section 8.6), in-flight generation and campaign promises | Rate limits multiply, caches diverge, every cron job runs once per instance; restarts lose in-flight work (generation recovers via the job state machine) |
+| Backend | Rate-limit counters, study-hierarchy cache, API-log buffer, the AI insight cache and daily-limit counters (when Redis is not configured), cron jobs (section 8.6), in-flight generation and campaign promises | Rate limits multiply, caches diverge, every cron job runs once per instance; restarts lose in-flight work (generation recovers via the job state machine) |
 | AI Service | Upload task registry, rate-limit windows, Redis-fallback sessions, upload semaphore | Upload status is only known to the instance that accepted the upload; rate limits become per-instance |
 
 **Current bottlenecks**

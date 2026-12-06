@@ -7,7 +7,7 @@ sidebar_position: 250
 # Proposed Changes & Product Roadmap
 
 > **AskAideAI EdTech Platform**
-> Last Updated: October 10, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -36,7 +36,7 @@ This page keeps the ideas that are **not built yet**. Items from the December 20
 | Usage Analytics / Analytics Dashboard | ✅ SHIPPED | SuperAdmin `/admin` overview, users, content, engagement and feedback insights |
 | Export Reports | 🟡 PARTLY SHIPPED | Question papers download as PDF; teachers get a printable class report and certificate. Excel export is not built |
 | Review Past Sessions | ✅ SHIPPED | Session results and answers can be reviewed |
-| Dark Mode | ✅ SHIPPED | Light/Dark in **Settings** |
+| Dark Mode and themes | ✅ SHIPPED | Light, Dark and Notebook in **Settings** |
 | PWA Support | ✅ SHIPPED | `vite-plugin-pwa` (auto-update, precached assets) |
 | Code Splitting | ✅ SHIPPED | Every route in `App.jsx` is `React.lazy()` |
 | Unit / Component Tests | ✅ SHIPPED | Vitest + Testing Library, tests in `src/__tests__/` |

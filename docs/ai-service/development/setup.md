@@ -266,9 +266,8 @@ ai-service/
 ├── utils/
 │   ├── embedding.py           # Embedding providers
 │   ├── chunker.py            # Text splitting
-│   ├── cache.py              # Redis caching
-│   ├── metrics.py            # Monitoring
-│   └── validators.py         # Input validation
+│   ├── prompt.py             # LLM prompts
+│   └── metrics.py            # Monitoring
 │
 ├── eval/                      # RAG evaluation & benchmarking suite
 │

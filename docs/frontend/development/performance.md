@@ -7,7 +7,7 @@ sidebar_position: 180
 # Performance Optimization
 
 > Performance optimization strategies for the AskAideAI frontend.
-> Last Updated: October 10, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -34,9 +34,9 @@ Vite provides automatic optimizations:
 
 ---
 
-## Fonts and Layout Stability
+## Fonts, Layout Stability and Bundle Size
 
-What the app does today to keep first paint stable:
+What the app does today to keep first paint stable and downloads small:
 
 | Technique | Where |
 |-----------|-------|
@@ -45,6 +45,11 @@ What the app does today to keep first paint stable:
 | Fixed card heights while loading | `DailyGoalCard` keeps a minimum height in its skeleton and loaded states |
 | Smaller prerender chunk | `src/prerender.jsx` loads pages with dynamic `import()`, so one shared chunk no longer carries every page plus the question snapshot |
 | One notification poller | `useNotifications` polls the unread count once for the whole app, every 60 s, only while the tab is visible |
+| Smaller offline bundle | The service worker precaches the app shell but not the SEO chapter data, the SuperAdmin dashboard or the chart chunks (5.0 MB down to 3.3 MB). The Kalam font used by the Notebook theme is also left out and cached only after first use |
+| Chapter pages load one chapter | The SEO chapter page is seeded from its prerendered HTML and fetches one JSON file for in-app navigation, instead of shipping every chapter's questions |
+| Google script only where shown | `FitGoogleLogin` mounts Google's provider, so the roughly 277 KB sign-in script loads only on login, signup, join, challenge and the quick-check result |
+| Cheaper chat and admin | A streaming chat answer re-parses only its live tail; the admin chart panels load lazily, so the chart library is out of the admin chunk |
+| Lighter PDFs | Hosted previous-year PDFs are single shrunk files; the service worker never answers a `/papers/` request with the app |
 
 ---
 

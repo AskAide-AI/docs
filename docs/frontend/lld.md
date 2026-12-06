@@ -21,7 +21,7 @@ The Frontend is a single-page React application that serves every AskAide AI use
 | Access control | UI-only | Route guards hide screens. The Backend enforces authorisation. |
 | Data access | Via Backend REST only | Base URL `VITE_API_URL`. The browser never calls the AI Service directly. |
 | AI features (question generation, insights, teacher content generation, chapter ingestion) | Trigger and display only | Proxied by Backend endpoints such as `/questions/batch/...`, `/topic-progress/ai-insights/...`, `/ai-assistant/*`, `/chapters/create-with-pdf` |
-| SEO | Yes | Build-time prerendering of 501 public routes, per-page meta, JSON-LD, sitemap |
+| SEO | Yes | Build-time prerendering of 650 public routes, per-page meta, JSON-LD, sitemap |
 | Offline and PWA | Partial | Workbox service worker, offline banner, local retry queues for answers |
 | In-app notifications | Yes | Bell, panel and toast over `/notifications`, polled every 60 s |
 | Analytics | Yes | Microsoft Clarity (`src/utils/clarity.js`) plus a second script injected by `index.html` |
@@ -39,7 +39,7 @@ Out of scope: business rules, grading, question generation, persistence (all Bac
 | State | `@reduxjs/toolkit`, `react-redux` | ^2.7.0, ^9.2.0 | 4 slices (section 6) |
 | HTTP | `axios` | ^1.6.7 | Shared instance `src/api/axios.js` |
 | Forms | `react-hook-form` | ^7.56.3 | 10 files (auth, profile and admin CRUD forms) |
-| Validation | `zod` | ^3.22.4 | Declared, **0 imports** in `src/` |
+| Validation | (none) | n/a | `zod` had no imports and was removed on 2026-11-19; forms use `react-hook-form` rules |
 | Head / SEO | `react-helmet-async` | ^2.0.5 | `SEOHead` and JSON-LD components |
 | Toasts | `react-hot-toast` | ^2.5.2 | 47 files import it |
 | UI primitives | `@headlessui/react` | ^1.7.18 | `src/components/ui/Dropdown.jsx` (Listbox) |
@@ -47,7 +47,7 @@ Out of scope: business rules, grading, question generation, persistence (all Bac
 | Charts | `recharts` | ^3.8.1 | Admin overview metrics only |
 | Markdown | `react-markdown`, `remark-gfm` | ^10.1.0, ^4.0.1 | AI chat bubbles, AI insights, blog posts |
 | Tours | `react-joyride` | ^3.1.0 | `src/components/tour/AppTour.jsx` |
-| Google sign-in | `@react-oauth/google` | ^0.13.5 | Only mounted when `VITE_GOOGLE_CLIENT_ID` is set. Buttons go through `auth/FitGoogleLogin.jsx`. |
+| Google sign-in | `@react-oauth/google` | ^0.13.5 | Only mounted when `VITE_GOOGLE_CLIENT_ID` is set, and only on screens with a Google button. Buttons go through `auth/FitGoogleLogin.jsx`, which mounts the provider. |
 | QR codes | `qrcode.react` | ^4.2.0 | Class-link QR in `teacher/TeacherClassLinks.jsx` |
 | Analytics | `@microsoft/clarity` | ^1.0.2 | `src/utils/clarity.js` |
 | PDF | `jspdf` | ^4.2.1 | Dynamic `import('jspdf')` in `PublicPaperGenerator.jsx` only; papers embed a DejaVu Serif Condensed subset (`public/fonts/paper/`) so symbols print correctly |
@@ -167,15 +167,14 @@ src/
 
 ### 4.1 Entry point and provider stack
 
-`src/main.jsx` calls `initClarity()` and then mounts the tree below. The same providers (minus Google and with `StaticRouter`) are used by `src/prerender.jsx`.
+`src/main.jsx` calls `initClarity()` and then mounts the tree below. The same providers (with `StaticRouter`) are used by `src/prerender.jsx`. Google's `GoogleOAuthProvider` is no longer in this tree: `auth/FitGoogleLogin.jsx` mounts it, so only the screens with a Google button download Google's script.
 
 ```mermaid
 flowchart TD
   H["HelmetProvider (react-helmet-async)"] --> P["Redux Provider (store)"]
   P --> T["ThemeProvider"]
   T --> S["SoundProvider"]
-  S --> G["GoogleWrapper (GoogleOAuthProvider only if VITE_GOOGLE_CLIENT_ID)"]
-  G --> R["BrowserRouter"]
+  S --> R["BrowserRouter"]
   R --> A["App"]
   A --> EB["ErrorBoundary (app-wide)"]
   EB --> SH["Shell: Toaster, offline banner, Navbar or AppSidebar, ScrollToTop"]
@@ -246,10 +245,11 @@ Full per-route detail: [Pages and Routes](./development/pages-and-routes.md).
 
 | Group | Paths | Guard | Layout |
 |---|---|---|---|
-| Marketing | `/`, `/try`, `/for-schools`, `/free-paper-generator`, `/about`, `/pricing`, `/how-it-works`, `/blog`, `/blog/:slug`, `/feedback`, `/privacy-policy`, `/terms-of-service` | none | Navbar, prerendered |
+| Marketing | `/`, `/try`, `/for-schools`, `/free-paper-generator`, `/about`, `/pricing`, `/how-it-works`, `/trust`, `/blog`, `/blog/:slug`, `/feedback`, `/privacy-policy`, `/terms-of-service` | none | Navbar, prerendered |
+| CBSE previous-year papers | `/cbse-previous-year-question-papers`, `…/:classSlug`, `…/:classSlug/:subjectSlug` (`PyqPage`) | none | Navbar, prerendered (23 pages) |
 | Challenges and class links | `/c/:code`, `/join/:code` (public); `/c/:code/results` (`ProtectedRoute`) | as listed | Navbar; no onboarding, assistant or guest CTA bar |
 | SEO curriculum | `/class/:classId`, `/class/:classId/subject/:subjectId`, `/class/:classId/subject/:subjectId/chapter/:chapterId` | none | Navbar, prerendered |
-| Auth | `/login`, `/signup`, `/forgot-password`, `/update-password/:id` | none | No Navbar on login/signup. `/signup` is prerendered with noindex. `/login` is not prerendered. |
+| Auth | `/login`, `/signup`, `/forgot-password`, `/update-password/:id`, `/verify-email/:token` | none | No Navbar on login/signup. `/signup` is prerendered with noindex. `/login` is not prerendered. |
 | Public profile | `/student/:userId` | none | noindex |
 | Student app | `/study`, `/dashboard`, `/progress`, `/profile`, `/settings`, `/referral`, `/suggestions`, `/whats-new` | `ProtectedRoute` | Sidebar, except `/suggestions` and `/whats-new`, which are not in `AUTH_PATHS` and keep the Navbar |
 | Quizzes | `/quizzes`, `/quiz/:quizId/attempt/:attemptId`, `/quiz/result/:attemptId`, `/quiz/history` | `ProtectedRoute` | Sidebar |
@@ -409,7 +409,7 @@ Key selectors in use: `state.auth.token` (guards, `App.jsx`), `state.profile.use
 
 | Context | Value | Persistence | Notes |
 |---|---|---|---|
-| `ThemeContext` | `theme`, `toggleTheme(newTheme)` | localStorage `theme` | Toggles `dark`/`light` class on `html`. Initial value is read back from the class set by the blocking script in `index.html`, so the first render matches the painted theme and the prerendered markup (always light). |
+| `ThemeContext` | `theme`, `themes`, `setTheme(id)`, `cycleTheme()`, `nextTheme` | localStorage `theme` | Sets `data-theme` on `html` (and the browser-bar colour) through `applyTheme()`; there is no `dark`/`light` class. Themes come from `src/theme/themes.js` (Light, Dark, Notebook); `cycleTheme()` goes to the next one. Initial value is read back from the `data-theme` set by the blocking script in `index.html`, so the first render matches the painted theme and the prerendered markup (always the default, Light). |
 | `SoundContext` | `soundEnabled` and `play*` helpers (toggle, click, success, error, notification) | localStorage `soundEnabled` | Sounds are synthesised with the Web Audio API (`AudioContext`), with no audio files |
 
 Both hooks (`useTheme`, `useSound`) are re-exported from `src/hooks/index.js`.
@@ -442,7 +442,8 @@ Both hooks (`useTheme`, `useSound`) are re-exported from `src/hooks/index.js`.
 
 | Storage | Key | Owner |
 |---|---|---|
-| localStorage | `token`, `refreshToken` | `authSlice`, `auth.api.js`, `src/api/axios.js` (JSON-stringified) |
+| localStorage | `token`, `refreshToken` | `authSlice`, `auth.api.js`, `src/api/axios.js` (JSON-stringified). With `VITE_AUTH_COOKIES=true` they hold only the placeholder `cookie` and the backend's httpOnly cookies carry the real tokens (`src/api/authMode.js`) |
+| localStorage | `keepSignedIn`, `aa:lastSeen` | `utils/keepSignedIn.js`: set when Keep me signed in is unchecked; the app stamps the time every 30 s and drops the saved sign-in at the next start if it is older than 3 minutes |
 | localStorage | `user` | `auth.api.js`, rehydrated by `profileSlice` |
 | localStorage | `sessionHistory` | `sessionSlice` |
 | localStorage | `theme`, `soundEnabled` | contexts, plus `index.html` inline script for `theme` |
@@ -456,6 +457,8 @@ Both hooks (`useTheme`, `useSound`) are re-exported from `src/hooks/index.js`.
 | localStorage | `askaide:acquisition` | `utils/acquisition.js` (30 days, cleared after sign-in) |
 | localStorage | `askaide:pendingChallenge`, `askaide:pendingJoin` | `utils/pendingChallenge.js` |
 | localStorage | `askaide:myRefCode` | `hooks/useReferralCode.js` |
+| localStorage | `askaide:pyqReturnCardDismissedAt`, `askaide:pushAsk:<userId>` | `utils/pyqReturnCard.js` (7 days), `utils/pushAsk.js` (at most 3 asks, 7 days apart) |
+| sessionStorage | `askaide:pyqPdfOpened`, `askaide:pyqReturnCardShown`, `emailVerifyBanner:dismissed` | previous-year paper return card and the confirm-email banner (one visit or tab session) |
 | localStorage | `askaide:notifToastAt` | `NotificationToaster.jsx` |
 | sessionStorage | `auth:sessionExpired`, `auth:returnTo` | Set by `clearAuthAndRedirect()` in `src/api/axios.js`, consumed by `Login.jsx` |
 
@@ -854,16 +857,16 @@ Clarity events are fired from `auth.api.js` and 13 component files: `Home.jsx` (
 
 | Mechanism | Detail |
 |---|---|
-| Prerender | `vite-prerender-plugin` renders `PUBLIC_ROUTES` (`src/prerender_routes.js`): 23 static and blog routes (incl. `/about`, `/pricing`, `/how-it-works`) plus 478 curriculum routes (7 class hubs, 31 subjects, 440 chapters, from `getAllCurriculumRoutes()` in `src/data/curriculum.static.js`), 501 in all. `src/prerender.jsx` maps a URL to a page loader with `getPageLoader()`, which uses dynamic `import()` so Rollup doesn't fold every page and the question snapshot into one chunk preloaded on every page. It renders the same shell as `App.jsx` with `StaticRouter`, decodes Helmet's HTML entities, and returns `title`, `meta`, `link` and `script` tags as head elements with `lang: 'en-IN'`. |
-| Hydration parity | `prerender.jsx` mirrors the public shell exactly (Navbar, GuestMobileCTA, closed MobileMenu, no BottomNav) to avoid hydration mismatches (comment in `prerender.jsx`). The theme class is applied before paint for the same reason. |
-| Build-time content | `src/data/chapter-content.generated.js` embeds real preview questions so they appear in prerendered HTML. It is refreshed manually with `npm run content`. |
+| Prerender | `vite-prerender-plugin` renders `PUBLIC_ROUTES` (`src/prerender_routes.js`): 24 static and blog routes (incl. `/about`, `/pricing`, `/how-it-works`, `/trust`), 603 curriculum routes (7 class hubs, 39 subjects, 557 chapters, from `getAllCurriculumRoutes()` in `src/data/curriculum.static.js`) and 23 previous-year paper routes (`getAllPyqRoutes()` in `src/data/pyq.static.js`), 650 in all. A new route type needs its page loader and route case in `prerender.jsx`, or it prerenders as an empty home-page shell. `src/prerender.jsx` maps a URL to a page loader with `getPageLoader()`, which uses dynamic `import()` so Rollup doesn't fold every page and the question snapshot into one chunk preloaded on every page. It renders the same shell as `App.jsx` with `StaticRouter`, decodes Helmet's HTML entities, and returns `title`, `meta`, `link` and `script` tags as head elements with `lang: 'en-IN'`. |
+| Hydration parity | `prerender.jsx` mirrors the public shell exactly (Navbar, GuestMobileCTA, closed MobileMenu, no BottomNav) to avoid hydration mismatches (comment in `prerender.jsx`). The `data-theme` attribute is applied before paint for the same reason. |
+| Build-time content | `src/data/chapter-content.generated.js` embeds real preview questions so they appear in prerendered HTML. It is refreshed by `npm run content`, which a weekly GitHub Actions job (`refresh-chapter-content.yml`) runs and commits when a chapter's question count changed; the build then splits it into one JSON file per chapter for in-app navigation. |
 | Per-page head | `src/components/seo/SEOHead.jsx`: title, description, canonical (always with a trailing slash), robots, OG, Twitter. `index.html` deliberately has no static description, OG or canonical tags. |
 | Robots | `noindex` on login, signup, forgot and update password, `NotFound`, `StudentPublicProfile`, and every signed-in app page (the per-route tab title `SEOHead`). `SeoChapterPage` emits `noindex, follow` when its chapter has no snapshot questions. `public/robots.txt` disallows app paths, incl. `/referral`, `/suggestions` and `/whats-new`. |
 | Legacy chapter URLs | `SeoChapterPage` redirects old slugs built from raw DB names to the current chapter slug, and is keyed on the class/subject/chapter params so the redirected page remounts with fresh state |
 | Trailing slash | An inline script at the top of `index.html` replaces slash-less public URLs with their trailing-slash form before the app loads |
 | Icons | Real `favicon.ico`, `favicon.svg`, `apple-touch-icon.png` and PWA icons (48–512 px plus maskable) in `public/`, generated by `scripts/generate-icons.mjs` |
 | JSON-LD | `Organization`, `WebSite`, `FAQ`, `Course`, `Breadcrumb`, `Article`, `Quiz`, `SoftwareApplication` schema components (`ReviewSchema` is unused), serialised with `safeJsonLd()` (`src/utils/jsonld.js`) |
-| Sitemap and redirects | `scripts/generate-sitemap.mjs` writes `public/sitemap.xml` (120 URLs; content-less chapters are left out) and `public/_redirects`: a 301 from each slashless prerendered path to its slash form, then the catch-all SPA rewrite `/* /index.html 200`. The script comments name Cloudflare Pages as the host. |
+| Sitemap and redirects | `scripts/generate-sitemap.mjs` writes `public/sitemap.xml` (459 URLs on 6 December 2026, of which 367 chapter pages; content-less chapters are left out) and `public/_redirects`: a 301 from each slashless prerendered path to its slash form, then the catch-all SPA rewrite `/* /index.html 200`. The site is hosted on Cloudflare Pages, which applies `_redirects`. |
 
 ### 9.6 Performance techniques
 
@@ -898,12 +901,12 @@ Clarity events are fired from `auth.api.js` and 13 component files: `Home.jsx` (
 |---|---|
 | Framework | Vitest 4 (`test` block in `vite.config.ts`), `jsdom` environment, globals enabled |
 | Libraries | `@testing-library/react`, `@testing-library/user-event`, `@testing-library/jest-dom` (loaded by `src/setupTests.js`) |
-| Layout | Flat `src/__tests__/`, 23 files, no co-located tests |
-| Coverage areas | Login identifier field and role-based redirect, nav role model, onboarding gate and preselect handoff, `/try` chapter handoff (`try-choice`), answer saving and session end on leave (`question-practice-answer-saving`), token refresh across tabs and `authorizedFetch` (`token-refresh`), badge unlock flow, challenge share card and gift note, referral attribution and pending claims, notification bell and panel, profile name and email change, teacher AI clarification, AI System tab and model-per-feature card, prerender route matcher, curriculum data integrity (route count 478), SEO page rendering (4 files), `stripInlineMarkdown`, plus a `1 + 1` placeholder. Full list: [Testing](./development/testing.md). |
+| Layout | Flat `src/__tests__/`, 129 files and 1,460 tests (6 December 2026), no co-located tests |
+| Coverage areas | Login identifier field and role-based redirect, nav role model, onboarding gate and preselect handoff, `/try` chapter handoff (`try-choice`), answer saving and session end on leave (`question-practice-answer-saving`), token refresh across tabs and `authorizedFetch` (`token-refresh`), badge unlock flow, challenge share card and gift note, referral attribution and pending claims, notification bell and panel, profile name and email change, teacher AI clarification, AI System tab and model-per-feature card, prerender route matcher, curriculum data integrity, SEO page rendering, `stripInlineMarkdown`, fill-in-the-blank marking, the 10-answer pause and results, previous-year paper pages and the quick check, School Ops screens (promotion, school year, absence messages), email confirmation, Keep me signed in and cookie mode, feedback, Clarity tracking, theme registry and the lint-rule guards, plus a `1 + 1` placeholder. Full list: [Testing](./development/testing.md). |
 | Mocking | `vi.mock('../api', ...)` or a single module (e.g. `../api/notification.api`) with `vi.hoisted`, `vi.mock('react-router-dom', ...)`, `vi.mock('@react-oauth/google', ...)` |
 | Coverage tooling | Not configured |
 | E2E | No Playwright test suite or config. `playwright` 1.63 is used only for manual CLI-driven checks: `node scripts/pw-auth.mjs <role> --target=local` logs in through the Backend API and writes a storage-state file with the `token`, `refreshToken` and `user` localStorage keys. Local credentials live in the gitignored `.playwright/` folder. |
-| CI | No CI workflow in the repo (no `.github/`) |
+| CI | GitHub Actions `ci.yml` runs lint, tests and the build on every push and pull request to `main` and on Mondays; `deploy.yml` runs the tests again before uploading to Cloudflare Pages |
 
 ```bash
 npm test                                   # vitest run
@@ -935,7 +938,7 @@ Technical facts first listed from the code at `75ce259`. Rows 6, 8, 10, 16, 19 a
 | 15 | `App.jsx` allows `Parent` on `/teacher/*`, while `navItems.js` hides the Teacher link from Parents. | `App.jsx`, `navItems.js` |
 | 16 | `useSessionEvents` binds click interceptors by CSS selector (`.navbar button`, `.bottom-navbar button`, `.mobile-nav-drawer button`, `button[aria-label="Open menu"]`), which couples it to layout markup. | `useSessionEvents.js` |
 | 17 | The ESLint flat config applies rules only to `**/*.{ts,tsx}`, so the `.jsx`/`.js` sources are effectively unlinted. `tsconfig.app.json` includes a non-existent `../trash/Home.tsx`. | `eslint.config.js`, `tsconfig.app.json` |
-| 18 | `zod` is a dependency with no imports. Forms use `react-hook-form` without schema resolvers. `dotenv` is a runtime dependency used only by `vite.config.ts`. | `package.json`, grep of `src/` |
+| 18 | Forms use `react-hook-form` without schema resolvers (`zod` was removed as unused). `dotenv` is a runtime dependency used only by `vite.config.ts`. | `package.json`, grep of `src/` |
 | 19 | Resolved: the manifest icons, `favicon.ico`, `favicon.svg` and `apple-touch-icon.png` now exist in `public/`, and the screenshot entries were dropped. | `public/manifest.json`, `vite.config.ts` |
 | 20 | `api-cache` (NetworkFirst, 24 h) can store authenticated GET responses. Logout clears localStorage but not Cache Storage. | `vite.config.ts`, `auth.api.js` `logout` |
 | 21 | `generate-sitemap.mjs` keeps its own inline copy of the curriculum ("mirrors `src/data/curriculum.static.js`"), so the two can drift. The chapter-content snapshot is refreshed manually, not by `build`. | `scripts/generate-sitemap.mjs`, `package.json` |

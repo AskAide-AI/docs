@@ -29,7 +29,8 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 - **Dynamic Question Generation**: Generates infinite practice questions based on the curriculum.
 - **Multiple Formats**: Supports Multiple Choice Questions (MCQ) and Fill-in-the-Blanks.
 - **Difficulty Adjustment**: Users can select Easy, Medium, or Hard modes.
-- **Real-Time Feedback**: Instant validation of answers with detailed explanations for incorrect attempts.
+- **Real-Time Feedback**: Instant validation of answers. A wrong answer shows its full explanation and waits for **Next**. Typed fill-in-the-blank answers are marked ignoring capital letters and spaces (`Oxygen` matches `oxygen`, `CO₂` matches `CO2`).
+- **Results that point somewhere**: the session result lists the weak topics from that session with a **Practise these** button.
 
 ### 📊 Intelligent Analytics
 - **Topic Mastery**: Tracks proficiency not just by chapter, but by specific sub-topics.
@@ -50,8 +51,8 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 - **Roster Management**: Bulk upload and management of Teachers and Students.
 - **Curriculum Management**: Upload Textbook PDFs to automatically extract Chapters and Topics via AI.
 - **Class Links**: Teachers sign up on their own and bring students in with a link or QR code, no admin needed.
-- **School Ops**: Fees and receipts, day book, attendance, timetable and cover, gradebook and report cards, transfer certificates, notices and parent and student logins, for principals, teachers and SuperAdmin. Each job is its own tabbed screen.
-- **Printables**: Fee receipts, report cards, transfer certificates, the day book and parent and student login slips print as A4 pages.
+- **School Ops**: Fees and receipts, day book, attendance (with WhatsApp messages to parents of absent children and a class teacher per section), timetable and cover, gradebook and report cards, transfer certificates, notices, parent and student logins, year-end promotion and student import, for principals, teachers and SuperAdmin. A Principal can set up their own school. The academic year and the school's medium are set once and every screen opens on them. Each job is its own tabbed screen.
+- **Printables and downloads**: Fee receipts, report cards, transfer certificates, the day book and parent and student login slips print as A4 pages. The Day book downloads the fee ledger, and Import downloads the student list as a UDISE+ CSV.
 
 ### Friends, Classes & Notifications
 - **Challenge a Friend**: Send the questions you just practised on WhatsApp. Friends play without logging in and see who won.
@@ -60,7 +61,8 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 
 ### Public Pages
 - **About**, **How It Works** (how questions are made and checked) and **Pricing** pages, plus a free trial on `/try` and SEO pages per class, subject and chapter.
-- **Live demo school**: **For Schools** has **See a live demo school**, which signs you in without a password as the demo principal, class teacher, parent or student. See the Demo workflow below.
+- **CBSE previous-year papers**: official Class 10 and 12 board papers for 2022 to 2026 as free PDFs, each with CBSE's marking scheme for the same set, at `/cbse-previous-year-question-papers/`. After a paper, a no-login **quick check** shows which chapters are weak.
+- **For Schools**: shows the school-management side (fees, attendance, timetable, results, TC, parent app) and has **See a live demo school**, which signs you in without a password as the demo principal, class teacher, parent or student. See the Demo workflow below.
 
 ---
 
@@ -80,17 +82,23 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
     *   Click "Start Learning".
     *   Answer questions in the interactive interface.
     *   View real-time feedback and explanations.
-5.  **Finish**: "End Session" to save progress and view the **Session Result Summary**. Any new badge shows first, then the result card.
+5.  **Finish**: "End Session" to save progress and view the **Session Result Summary**. The results come first (a new badge is a separate card after them), with **Weak topics** and a large **Practise these** (or **Practise again**) button.
 
 *Notes*:
+*   After every 10th answer the session pauses ("10 done. You got N of 10 right. Continue or finish?"). A wrong answer shows the explanation and waits for **Next**.
 *   Every answer is saved as soon as you give it. You can switch tabs or apps without a warning, and leaving early still records the session.
 *   If you tried a chapter on the free trial (`/try`) and then signed up, your first session opens on that chapter.
+
+#### **Workflow: Practise After a Previous-Year Paper**
+1.  **Open a paper**: Go to `/cbse-previous-year-question-papers/`, choose Class 10 or 12 and a subject, and tap a year. The PDF opens; **Answers · marking scheme** beside it is CBSE's official scheme for the same set.
+2.  **Come back**: A card, "Done with the paper?", offers a 10-question check across five chapters. No account is needed.
+3.  **See the weak chapters**: The result scores each chapter and names the weakest. Sign in with Google to practise it; the new account's first session opens on that chapter.
 
 #### **Workflow 2: Review Progress**
 1.  **Navigate**: Go to the **Progress** tab (`/progress`).
 2.  **Overview**: View "Subject Cards" showing overall coverage and mastery.
 3.  **Deep Dive**: Click a Subject to view **Chapter-wise breakdown**.
-4.  **AI Coach**: Read the **"AI Insights"** panel for personalized study recommendations.
+4.  **AI Coach**: Read the **"AI Insights"** panel for personalized study recommendations, then tap **Practise**. If you have used the day's AI limit, the panel says when it resets.
 
 #### **Workflow 3: Challenge a Friend**
 1.  **Finish a session** with at least 3 answers.
@@ -115,6 +123,15 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 *   Opening the list marks everything read. Tap a notification to go to it.
 *   New notifications can pop up as a short message, but never during practice or a quiz.
 *   To get notifications on your lock screen, turn on **Alerts on this phone** at the top of the bell panel. At most 3 a day, never from 9:30 pm to 7 am. On an iPhone or iPad, tap **Share**, then **Add to Home Screen**, and open AskAide from there first.
+
+#### **Email confirmation**
+*   A new email signup gets a link by email. Until it is opened, a slim bar on app pages asks you to confirm, with **Resend email**. Nothing is blocked meanwhile.
+*   On the login page, **Keep me signed in** (on by default) keeps you signed in; untick it on a shared phone and the sign-in ends when the browser is closed.
+
+#### **Daily challenge and feedback**
+*   **Start Challenge** on the dashboard plays today's questions in a popup and shows your score.
+*   Class 10 and 12 students see a board-exam countdown with a one-tap start on today's chapter.
+*   **Help** (a button on the dashboard, a pill on phones) sends feedback or reports a problem; the page and device are added for you.
 
 #### **Profile**
 *   **Name**: Tap **Edit** next to your name, change it and save.
@@ -150,6 +167,11 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 2.  **Write**: Add a title, a short message and, if you like, a page inside AskAide to open when tapped.
 3.  **Choose**: Pick the groups and, if needed, one school. The page shows how many users it goes to.
 4.  **Send**: Review the preview and confirm. It appears in each user's bell and as a pop-up the next time they open AskAide. You can withdraw it later.
+
+#### **Workflow 5: Read Feedback**
+1.  **Navigate**: Open **Admin Panel > Feedback**.
+2.  **Read**: Each card shows the type, the page or question, the device and app build. Filter by status; reply on WhatsApp when the sender left a number.
+3.  **Clean up**: **Delete** removes a message after a confirm dialog.
 
 ---
 
@@ -213,7 +235,18 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 2.  **Make slips**: For a section, create one login per family. Brothers and sisters share one login.
 3.  **Print**: Print the slips (eight to a page), cut them out and send them home. There are no emails or SMS.
 
-#### **Workflow 5: Send a Notice**
+#### **Workflow 5: Message Parents of Absent Children**
+1.  **Navigate**: Open **School Ops > Attendance > Parent messages** after the register is marked.
+2.  **Send**: Tap **WhatsApp (हिंदी)** or **WhatsApp (English)** beside a child. WhatsApp opens with the message written; press send from your own phone, then tap **Mark sent**.
+3.  **Class teachers**: Under **Attendance > Class teachers**, pick one teacher per section ("Not set" leaves it open to every teacher).
+
+#### **Workflow 6: Set Up the School Year and Promote**
+1.  **Year and medium**: Under **School Ops > Fees > Settings**, the **School year & medium** card sets the year every screen opens on and the medium of instruction (per section when there is more than one).
+2.  **Set up**: Fees, timetable, gradebook plans and student import are yours to set up for your own school.
+3.  **Promote**: At the end of the year open **School Ops > Promotion**, tick anyone who repeats, and promote the whole school in one step. **Undo promotion** works for 30 days.
+4.  **Records**: Edit a student's address, parents' names, PEN and APAAR; the report card prints the parents' names. **Import > Download student list (CSV)** gives the UDISE+ columns, and **Day book > Download fee ledger** gives the payments for a date range.
+
+#### **Workflow 7: Send a Notice**
 1.  **Navigate**: Open **School Ops > Notices**.
 2.  **Post**: Choose the whole school, one class or one section. Parents see it on their child's School card.
 3.  **Share**: Optionally share the notice to a class parents' WhatsApp group.
@@ -255,7 +288,7 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 ### **Tech Stack**
 - **Frontend**: React (Vite), TailwindCSS, Redux Toolkit, React Router, HeadlessUI.
 - **Backend (API)**: Node.js, Express, MongoDB (Mongoose).
-- **Authentication**: JWT access and refresh tokens stored in `localStorage`. The access token is refreshed automatically, once at a time across all open tabs.
+- **Authentication**: JWT access and refresh tokens stored in `localStorage` (or, with the `VITE_AUTH_COOKIES` flag on, kept in the backend's httpOnly cookies). The access token is refreshed automatically, once at a time across all open tabs.
 
 ### **Key Data Structures**
 - **Topic Mastery**: A calculated score (0-100%) based on correct answers/total attempts for a specific topic tag.

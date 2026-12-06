@@ -7,7 +7,7 @@ sidebar_position: 120
 # Pages and Routes
 
 > Complete reference of all pages and routing in the AskAideAI frontend.
-> Last Updated: November 18, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -19,22 +19,24 @@ sidebar_position: 120
 | `/free-paper-generator` | PublicPaperGenerator | Public | All | Free paper generation (Lead magnet) |
 | `/login` | Login | Public | All | User login |
 | `/signup` | Signup | Public | All | User registration. `?role=teacher` creates a Teacher account. |
+| `/verify-email/:token` | ConfirmEmail | Public | All | Confirm the email address from the signup email (`noindex`) |
 | `/forgot-password` | ForgotPassword | Public | All | Request password reset |
 | `/update-password/:id` | UpdatePassword | Public | All | Reset password with token |
-| `/try` | TryNow | Public | All | Try before signup |
+| `/try` | TryNow | Public | All | Try before signup; `?check=1` is the no-login chapter check |
 | `/about` | AboutPage | Public | All | What AskAide is and what it covers |
 | `/pricing` | PricingPage | Public | All | Pricing page |
 | `/how-it-works` | HowItWorksPage | Public | All | How questions are made and checked |
 | `/blog` | BlogPage | Public | All | Blog listing |
 | `/blog/:slug` | BlogPost | Public | All | Individual blog post |
 | `/student/:userId` | StudentPublicProfile | Public | All | Shareable student profile |
+| `/cbse-previous-year-question-papers`, `/…/:classSlug`, `/…/:classSlug/:subjectSlug` | PyqPage | Public | All | CBSE previous-year papers: index, class (10, 12) and subject pages |
 | `/class/:classId` | SeoClassHubPage | Public | All | SEO class hub (subjects of one class) |
 | `/class/:classId/subject/:subjectId` | SeoSubjectPage | Public | All | SEO subject landing page |
 | `/class/:classId/subject/:subjectId/chapter/:chapterId` | SeoChapterPage | Public | All | SEO chapter landing page |
 | `/c/:code` | ChallengePlay | Public | All | Play a friend's challenge without logging in |
 | `/c/:code/results` | ChallengeResults | Protected | All | Challenge answers and full scoreboard |
 | `/join/:code` | JoinClass | Public | All | Join a teacher's class from a class link |
-| `/for-schools` | ForSchools | Public | All | Marketing page for schools, with the live demo school (sign in as demo principal, teacher, parent or student) |
+| `/for-schools` | ForSchools | Public | All | Marketing page for schools: the school-management side (fees, attendance, timetable, results, TC, parent app) and the live demo school (sign in as demo principal, teacher, parent or student) |
 | `/referral` | ReferralPage | Protected | All | Refer & Earn: invite link, gifts, friends, challenges |
 | `/study` | Home | Protected | All | Study session interface |
 | `/dashboard` | Dashboard | Protected | All | Student dashboard |
@@ -54,9 +56,10 @@ sidebar_position: 120
 | `/teacher/*` | TeacherDashboard | Protected | SuperAdmin, Teacher | Teacher analytics, class links, AI generator, quizzes, homework status |
 | `/principal/*` | PrincipalDashboard | Protected | SuperAdmin, Principal | Today at my school (index), then school-scoped analytics |
 | `/school-ops/fees`, `/school-ops/collections`, `/school-ops/attendance`, `/school-ops/timetable`, `/school-ops/gradebook`, `/school-ops/tc`, `/school-ops/notices` | School Ops screens | Protected | SuperAdmin, Principal, Teacher | One job per tabbed screen; tabs depend on role |
+| `/school-ops/promotion` | PromotionPanel | Protected | SuperAdmin, Principal | Year-end promotion: move the whole school up a class, with undo |
 | `/school-ops/logins` | LoginsLayout | Protected | SuperAdmin, Principal | Printed login slips: parent logins (index) and student logins (`students`) |
 | `/school-ops/parents` | (redirect) | — | — | Redirects to `/school-ops/logins` (kept for old links) |
-| `/school-ops/import` | ImportPanel | Protected | SuperAdmin | Bulk student import (Excel .xlsx or CSV) and demo school rebuild |
+| `/school-ops/import` | ImportPanel | Protected | SuperAdmin, Principal | Bulk student import (Excel .xlsx or CSV), student list download for UDISE+; demo school rebuild (SuperAdmin only) |
 | `/print/receipt/:receiptNo`, `/print/report-card/:planId/:studentId`, `/print/tc/:studentId`, `/print/day-book` | Print pages (A4, no app chrome) | Protected | SuperAdmin, Principal, Teacher (receipt and report card also Parent) | Printable school documents |
 | `/print/parent-slips`, `/print/student-slips` | ParentSlipsPrint, StudentSlipsPrint | Protected | SuperAdmin, Principal | Printable parent and student login slips |
 | `/admin` | AdminDashboard | Protected | SuperAdmin | Admin panel |
@@ -114,7 +117,8 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - POST `/authenticate/google` (when Google sign-in is configured)
 **Features:**
 - Email-or-username and password form
-- Google sign-in button (`FitGoogleLogin`, sized to its container so it never spills off a small phone)
+- Google sign-in button (`FitGoogleLogin`, sized to its container so it never spills off a small phone; it mounts Google's script provider itself, so only the screens that show a Google button download it)
+- **Keep me signed in** checkbox: checked (default), the sign-in lasts as before; unchecked, it ends when the browser is closed
 - "Forgot password" link
 - Link to signup, plus "Teacher? Create a free teacher account" (`/signup?role=teacher`)
 - Pixel Buddy mascot (`src/buddy/`) explains a failed sign-in and offers the next step (Reset password, Create an account). It runs on this screen only (`BUDDY_ROUTES`); `VITE_BUDDY_ENABLED=false` turns it off
@@ -140,6 +144,21 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 
 ---
 
+
+### /verify-email/:token
+**Component:** `src/components/auth/ConfirmEmail.jsx` (and the `EmailVerifyBanner.jsx` bar)
+**Description:** The page the link in the signup email opens. Works signed in or not; the account was usable before this anyway.
+**Authentication:** Public, `noindex`
+**URL Parameters:**
+- `token`: the single-use token from the email link
+**API Calls:**
+- POST `/authenticate/verify-email-link` (once, even in React StrictMode)
+- POST `/authenticate/resend-verification` (the banner's **Resend email**)
+**Features:**
+- Shows "Confirming your email…", then "Email confirmed" with a button to the dashboard (signed in) or login, or "This link didn't work" with the server's reason
+- **Banner:** while the stored profile has `emailVerified === false`, app pages show a slim bar "Please confirm your email — we sent a link to …" with **Resend email** and a close button that hides it for the tab session. Nothing is blocked. Older and imported accounts have no value and never see it
+
+---
 
 ### /forgot-password
 **Component:** `src/components/auth/ForgotPassword.jsx`
@@ -175,9 +194,10 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **API Calls:**
 - POST `/feedback`
 **Features:**
-- Feedback category selection
-- Text area for feedback
-- Rating (optional)
+- Four type chips: Wrong answer / question, App not working, Hard to understand, Idea
+- Page, question, app version and device are added automatically (a short summary, never a raw user agent or a stack trace); signed-in users are not asked for a name; Teachers and Principals can leave an optional WhatsApp number
+- An empty message shows "Write a few words so we can fix it." next to the box; the thank-you card stays on screen
+- The same form opens as a dialog from the floating **Help** pill (phones, most app pages), from **Report** on practice screens and from **Report this problem** on the 404 page and crash screen
 
 ---
 
@@ -215,7 +235,12 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - Question display
 - Answer submission
 - Session management
-- Results modal
+- Results dialog: opens before any badge, lists weak topics (under 50% correct in the session) with **Practise these**, Esc closes it like **Back to Dashboard** and a tap outside does nothing
+- A pause after every 10th answer ("10 done. Continue or finish?")
+- A wrong answer shows its full explanation and waits for **Next**; right answers move on after 1.5 s
+- While new questions are written, the screen says what stage the server is at (getting ready, writing, saving)
+- A 0 to 10 "would you recommend" survey, asked when the student leaves the results
+- Fill-in-the-blank answers are marked ignoring case, spaces and subscript digits (`CO₂` = `CO2`)
 - Opens on the chapter a visitor tried on `/try`, once, after they sign up (see below)
 - No "leave session?" prompt on tab or app switches; in-app navigation still asks to confirm
 
@@ -242,7 +267,10 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - Quick stats (streak, badges)
 - Continue session banner (the whole banner resumes, not only its button)
 - Daily goal card (the "N left" count links to practice)
-- Daily challenge card
+- Daily challenge card: **Start Challenge** plays today's questions in a popup and completes the challenge
+- Board exam countdown card for Class 10 and 12 students (days to the board paper, with today's chapter questions one tap away)
+- Today's and Weekly Activity read the real session stats; the lifetime numbers are labelled **All time**
+- Labelled **Help** button: send feedback or report a problem, or take the tour again (the tour runs once per user)
 - Weekly class leaderboard (resets every Monday)
 - Quick action buttons
 - Progress summary
@@ -372,26 +400,33 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Component:** `src/components/school-ops/` (one screen per job, with tabs)
 **Description:** School operations: fees and receipts, day book, attendance, timetable, gradebook, transfer certificates, notices, parent logins and bulk import
 **Authentication:** Protected (RoleProtectedRoute)
-**Allowed Roles:** SuperAdmin, Principal, Teacher (`/school-ops/logins`: SuperAdmin, Principal; `/school-ops/import`: SuperAdmin; `/school-ops/parents` is a redirect to `/school-ops/logins`)
+**Allowed Roles:** SuperAdmin, Principal, Teacher (`/school-ops/logins`, `/school-ops/promotion` and `/school-ops/import`: SuperAdmin, Principal; `/school-ops/parents` is a redirect to `/school-ops/logins`)
 **Nested routes:**
 
 | Path | Tabs (index first) |
 |------|--------------------|
-| `/school-ops/fees` | Collect (index), `billing`, `setup` (SuperAdmin), `receipts`, `settings` (Principal+) |
-| `/school-ops/attendance` | Mark (index), `day`, `staff` |
-| `/school-ops/timetable` | Today (index), `cover` (Principal), `setup` (SuperAdmin) |
-| `/school-ops/gradebook` | Enter marks (index), `plans` (SuperAdmin), `cards` (Principal) |
-| `/school-ops/collections` | Day book |
+| `/school-ops/fees` | Collect (index), `billing`, `setup` (Principal+), `receipts`, `settings` (Principal+: UPI ID, **School year & medium**) |
+| `/school-ops/attendance` | Mark (index), `day`, `staff`, `alerts` (Parent messages), `class-teachers` (Principal+) |
+| `/school-ops/timetable` | Today (index), `cover` (Principal), `setup` (Principal+) |
+| `/school-ops/gradebook` | Enter marks (index), `plans` (Principal+), `cards` (Principal) |
+| `/school-ops/collections` | Day book (with **Download fee ledger** for Principal+) |
 | `/school-ops/tc` | Transfer certificates: request, approve, reject, cancel, student record |
 | `/school-ops/notices` | Notices |
 | `/school-ops/logins` | Parent logins (index), `students` |
-| `/school-ops/import` | Bulk import of an Excel (.xlsx) or CSV file (SuperAdmin) |
+| `/school-ops/promotion` | Year-end promotion (Principal+) |
+| `/school-ops/import` | Bulk import of an Excel (.xlsx) or CSV file; **Download student list (CSV)** for UDISE+ (Principal+) |
 
 **Features:**
 - The nav shows a tab only when the role can use it (`useOpsRole()` in `school-ops/shared.jsx`); the server still enforces roles
 - Pickers choose school, class, section and student from lists
 - Advance and several-month payments in one receipt
 - Notices for the whole school, a class or a section
+- Principals set up their own school: fee structures, timetable, gradebook plans and import show for a Principal as well as SuperAdmin ("Principal+" above)
+- **Pickers:** the academic year is chosen from last, current and next year and opens on the school's current year (set under Fees → Settings → **School year & medium**, together with the medium of instruction, per section when there is more than one)
+- **Parent messages:** the day register queues one message per absent or half-day child; the office opens WhatsApp with the text ready (Hindi or English), sends it from its own phone and taps **Mark sent**
+- **Class teachers:** the Principal picks one teacher per section; "Not set" leaves it open to every teacher
+- **Year-end promotion:** previews the move (each section to the next class, the top class passes out), lets the Principal tick who repeats the year, runs it in one step and can undo it for 30 days
+- Student record: address, parents' names (printed on the report card), PEN and APAAR; the Import screen downloads every current student as a CSV in the UDISE+ columns
 - Parent login slips: one login per family, printed eight to a page; student login slips (Class 6 and above) at `/school-ops/logins/students`
 
 ---
@@ -459,6 +494,7 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - Chapter-Topic View
 - Announcements — send a short message into the notification bell of the chosen roles or school, with a live audience count, a bell preview, a send history with read counts and a withdraw button (`/announcements`)
 - AI System — view, test and switch the live LLM instantly (`/admin/system/llm/*`)
+- Feedback — the inbox of reports from the feedback form: type, page, device and app version, status filters with counts, a WhatsApp reply link when the sender left a number, and a **Delete** button with a confirm dialog (`/feedback/admin`)
 
 ---
 
@@ -532,6 +568,7 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - Sample study session demo
 - Limited question preview
 - Remembers the chosen chapter for a day, so the first real session after signup opens on it
+- **Quick check** (`/try?class=…&subject=…&check=1`): ten questions from five chapters of one subject, no login. The result scores each chapter and names the weakest ones, offers Google sign-in, and saves the weakest chapter so the new account's first session opens on it. Reached from the "Done with the paper?" card on a previous-year paper page and from the link on the last page of the hosted PDFs. If fewer than five questions can be found it falls back to the normal three-question try
 
 ---
 
@@ -648,6 +685,21 @@ Every share button adds the signed-in student's `?ref=` code to links to our own
 
 ---
 
+### CBSE previous-year papers
+**Component:** `src/components/pages/PyqPage.jsx` (one component for all three levels)
+**Routes:** `/cbse-previous-year-question-papers/` (index), `/cbse-previous-year-question-papers/class-10/` and `class-12/`, and `/cbse-previous-year-question-papers/class-10/maths-standard/` style subject pages (20 subjects across the two classes)
+**Description:** Free official CBSE board papers, 2022 to 2026, for students who search for them. A subject page lists one paper per year as a PDF (the first set CBSE publishes) with a link to CBSE's zip of every set, and **Answers · marking scheme** beside it when CBSE has published a matching scheme for the same set. A subject with no matching scheme shows no button.
+**Authentication:** Public, prerendered (23 pages, all in the sitemap)
+**Features:**
+- The whole paper row is one tap target that opens the PDF in a new tab; the marking scheme and zip links sit above it
+- "Finished a paper? Practise the chapters where you lost marks, free" under the list, linking to that subject's chapter pages (or `/try` for Hindi, which has no chapter practice yet)
+- **Send these papers to your class group**: the share sheet on phones, a WhatsApp link on desktop
+- **"Done with the paper?" card:** once a guest comes back from a paper of that subject (20 seconds to 2 hours later), a closable card offers the no-login quick check on `/try`. Once per visit, hidden for 7 days after it is closed, never for signed-in users or subjects without practice. It is added after the page loads, so the prerendered HTML does not change
+- The PDFs are hosted files in `public/papers/`. Each carries a short AskAide strip above page 1 and a last "Finished this paper?" page with a link to the quick check; both say they are added by AskAide, not CBSE. The service worker never answers a PDF address with the app
+- Visitor actions (PDF opened, marking scheme opened, practice clicked, card shown, quick check started and finished) go to Clarity, with no personal data
+
+---
+
 ### /class/:classId
 **Component:** `src/components/pages/SeoClassHubPage.jsx`
 **Description:** SEO class hub listing the subjects of one class
@@ -675,7 +727,7 @@ Every share button adds the signed-in student's `?ref=` code to links to our own
 **Authentication:** Public
 **Features:**
 - Chapter details
-- Topic preview with real practice questions from the build-time snapshot
+- Real practice questions from the build-time snapshot, straight after the hero; the generic feature cards come after them under their own heading
 - SEO structured data
 - `noindex, follow` when the chapter has no snapshot questions yet
 - Old chapter URLs built from raw names (for example a slug with a leading number) redirect to the current chapter URL

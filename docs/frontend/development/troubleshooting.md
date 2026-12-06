@@ -80,17 +80,17 @@ Common issues and solutions when working with the AskAideAI frontend.
 2. Check that the reducer handles the action type
 3. Ensure you're reading from the correct slice
 
-### Dark mode not persisting
+### Theme not persisting
 **Symptoms:** Theme resets on page reload
 **Solutions:**
-1. Check `ThemeContext` — theme is stored in localStorage
-2. Verify `.dark` class is being toggled on document root
+1. Check `ThemeContext`: the theme id is stored in localStorage (`theme`)
+2. Verify `data-theme` is set on the document root (there is no `.dark` class any more)
 
 ## Styling Issues
 
 ### Tailwind classes not working
 **Solutions:**
-1. Verify the class name is spelled correctly
+1. Verify the class name is spelled correctly. Colour classes such as `bg-blue-500`, `text-gray-600` and `bg-white` do not exist: the palette is locked to theme tokens, so use `bg-[var(--token)]`
 2. Check `tailwind.config.js` content paths include your file
 3. Restart the dev server after adding new classes
 4. Ensure you're not using runtime-generated classes (use full class names)

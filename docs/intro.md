@@ -43,7 +43,9 @@ Each section covers:
 - **Refer & Earn:** invite friends; when a friend answers 3 questions, both get a free practice paper and a streak shield
 - **Notifications:** an in-app bell for challenge plays, friends joining, gifts, badges and class activity
 - **Teachers:** free self-signup (email or Google), class join links, class dashboards, quizzes, question papers and an AI assistant
+- **Schools:** School Ops for principals and teachers (fees, attendance with WhatsApp absence messages, timetable, gradebook, transfer certificates, student import, year-end promotion and CSV exports)
 - **Principals, parents and admins:** school-level dashboards, linked children's progress, curriculum and chapter PDF management
+- **Free for everyone:** CBSE previous-year papers for Class 10 and 12 with marking schemes, a free paper generator and Try Now practice, all without signup
 - **Everyone:** edit your name and change your sign-in email with a confirmation code
 
 For the details, see the [End-User Guide](/docs/reference/user-guide) and the [API Reference](/docs/reference/api-reference).

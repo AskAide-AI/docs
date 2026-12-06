@@ -7,7 +7,7 @@ sidebar_position: 150
 # Forms and Validation
 
 > How forms are handled and validated in the AskAideAI frontend.
-> Last Updated: October 10, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -15,7 +15,7 @@ sidebar_position: 150
 
 - **Form state and validation:** React Hook Form (v7.56.x), using its built-in rules (`required`, `minLength`, `maxLength`, `pattern`, `validate`)
 - **Notifications:** react-hot-toast
-- **Zod:** listed in `package.json`, but no file in `src/` imports it. See [Zod is not used](#zod-is-not-used).
+- **Zod:** not installed (it was removed in November 2026 because nothing imported it). See [Zod is not used](#zod-is-not-used).
 
 ---
 
@@ -342,7 +342,7 @@ To pick a date and time, `QuizForm.jsx` puts `DatePicker` next to a list of time
 
 ## Zod Is Not Used
 
-`zod` (v3.22.x) is listed in `frontend/package.json`, but no file in `src/` imports it. `@hookform/resolvers` is not installed, so `zodResolver` is not available. All validation is done with React Hook Form rules or by hand as shown above. Zod is not the current standard. Moving to Zod schemas would mean adding `@hookform/resolvers` and changing the existing forms.
+`zod` is not installed: it sat in `frontend/package.json` with no imports and was removed on 2026-11-19. `@hookform/resolvers` is not installed either, so `zodResolver` is not available. All validation is done with React Hook Form rules or by hand as shown above. Moving to Zod schemas would mean adding both packages and changing the existing forms.
 
 ---
 
@@ -354,7 +354,8 @@ To pick a date and time, `QuizForm.jsx` puts `DatePicker` next to a list of time
 4. **Show field errors under the field** in `var(--danger)` and turn the border red. Use CSS variables, not Tailwind color classes.
 5. **Show the server's `message`**: inline with `role="alert"` on the auth and profile forms, as a toast elsewhere.
 6. **Disable submit while the request runs**, with `formState.isSubmitting` or a local flag.
-7. **Use the shared controls** (`Dropdown`, `DatePicker`, `RangeSlider`, `ConfirmDialog`) instead of native ones.
+7. **Use the shared controls** (`Field`, `Input`, `Select`, `Dropdown`, `DatePicker`, `RangeSlider`, `ConfirmDialog`) instead of native ones; a raw `<input>`, `<select>` or `<button>` is a lint error.
+   On longer forms (quiz, teacher paper, free paper) show every missing field at once, each with its message and a red border, clear each error when the field changes and focus the first one.
 8. **Plain `useState` is fine** for very small forms that only need the browser's `required` check.
 
 ---

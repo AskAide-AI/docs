@@ -7,22 +7,25 @@ sidebar_position: 130
 # Component Library
 
 > Complete reference of all reusable components in the AskAideAI frontend.
-> Last Updated: November 18, 2026
+> Last Updated: December 6, 2026
 
 ---
 
 ## Shared UI Library (`src/components/ui`)
 
-New screens are built from one shared set of primitives, imported from `src/components/ui` (for example `import { Button, Field, Input, Select, Modal } from '../ui'`), instead of raw `<button>`, `<input>`, `<select>` or `<textarea>` elements with inline styles. Lint warns on the raw elements.
+New screens are built from one shared set of primitives, imported from `src/components/ui` (for example `import { Button, Field, Input, Select, Modal } from '../ui'`), instead of raw `<button>`, `<input>`, `<select>` or `<textarea>` elements with inline styles. Lint reports the raw elements as an error everywhere outside `components/ui`.
 
 | Component | Use |
 |-----------|-----|
 | `Button`, `IconButton` | Buttons (`variant`, `size`, `loading`, `pressed` for toggle chips) |
-| `Field`, `Input`, `Textarea`, `Select`, `Checkbox`, `Switch` | Form controls. `Field` adds the label, hint and error |
-| `Modal` | Dialogs. `common/ConfirmDialog` and `ui/Dropdown` are thin wrappers over `Modal` and `Select` |
+| `Field`, `Input`, `Textarea`, `Select`, `NativeSelect`, `Checkbox`, `Radio`, `Switch`, `RangeSlider` | Form controls. `Field` adds the label, hint and error |
+| `Modal` | Dialogs. `common/ConfirmDialog` and `ui/Dropdown` are thin wrappers over `Modal` and `Select`. See the props below |
 | `Card`, `Badge`, `Tabs`, `Text`, `Spinner` | Layout and text |
 | `NavItem` | Sidebar rows, menu rows, bottom tabs and navbar links (real links that still respect the leave-session guard) |
-| `ChoiceCard`, `StepButton` | Answer options and question-grid squares |
+| `ChoiceCard`, `StepButton` | Answer options and question-grid squares. `ChoiceCard` can show a `correct` or `wrong` state with a tick or cross and a hidden label, so an answer never relies on colour alone |
+| `QuestionText`, `ExplanationText` | Print a question or an answer explanation with `*italic*` and `**bold**` shown as emphasis (plain text in, React elements out, multiplication stars untouched, never HTML). Use `ExplanationText` for every explanation |
+
+**`Modal` props worth knowing:** `title` is required (it is the dialog's accessible name); `size` (`sm` to `xl`); `dismiss` is `'all'` (default: Esc and a tap outside close it), `'escape'` (Esc only; a tap outside is ignored, used for the session results) or `'none'` (only its own buttons and the X); `titleHidden` keeps the title as the accessible name without drawing a heading row; `closeSize` (`'md'` draws a 44 px X); `bodyClassName` and `footerClassName` for layout. Focus stays trapped inside and the page behind is inert in every mode. On phones it is a bottom sheet.
 
 A live gallery of every component and state is at `/ui-kit` (open on the dev server, SuperAdmin-only in production). The look of each component lives in one file, `src/styles/components.css`, as tokens a theme can override.
 
@@ -153,7 +156,7 @@ import RangeSlider from '@/components/ui/RangeSlider';
 
 **Purpose:** Reusable, accessible confirmation modal. Replaces `window.confirm()`. Features: focus trap, Escape key, backdrop click, screen reader support.
 
-**Button hierarchy:** The SAFE action (cancel) is the solid accent-colored PRIMARY button. The destructive action (confirm) is a quiet outline button.
+**Button hierarchy:** With the default `tone="danger"`, the SAFE action (cancel) is the solid accent-colored PRIMARY button and the destructive action (confirm) is a quiet red outline button. With `tone="neutral"` (Publish, Submit, Make live, login slips) the confirm button is the solid primary one and Cancel is the quiet one.
 
 **Props:**
 | Prop | Type | Required | Default | Description |
@@ -163,6 +166,7 @@ import RangeSlider from '@/components/ui/RangeSlider';
 | message | string | Yes | - | Confirmation message |
 | confirmLabel | string | No | 'Confirm' | Destructive action label |
 | cancelLabel | string | No | 'Cancel' | Safe action label |
+| tone | `'danger'` \| `'neutral'` | No | 'danger' | Which button is the solid one (see above) |
 | onConfirm | function | Yes | - | Called when destructive action clicked |
 | onCancel | function | Yes | - | Called when dismissed |
 
@@ -519,7 +523,7 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 
 **Location:** `/src/components/auth/FitGoogleLogin.jsx`
 
-**Purpose:** Wraps `GoogleLogin` from `@react-oauth/google`. Google's button takes a fixed pixel width, so a hard-coded 320 or 380 spills off small phones. This measures its container (with a `ResizeObserver`) and passes that width, clamped to Google's 200–400 range.
+**Purpose:** Wraps `GoogleLogin` from `@react-oauth/google` and mounts Google's `GoogleOAuthProvider` itself, so Google's sign-in script (about 277 KB) is downloaded only on the screens that show a Google button, not around the whole app. It renders nothing when `VITE_GOOGLE_CLIENT_ID` is not set. Google's button takes a fixed pixel width, so a hard-coded 320 or 380 spills off small phones. This measures its container (with a `ResizeObserver`) and passes that width, clamped to Google's 200–400 range.
 
 **Props:**
 | Prop | Type | Required | Default | Description |
@@ -527,7 +531,15 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 | maxWidth | number | No | 380 | Widest the button may get |
 | ...props | - | - | - | Passed to `GoogleLogin` (`onSuccess`, `onError`, `text`, …) |
 
-**Used In:** `Login.jsx`, `Signup.jsx`, `JoinClass.jsx`, `ChallengePlay.jsx`
+**Used In:** `Login.jsx`, `Signup.jsx`, `JoinClass.jsx`, `ChallengePlay.jsx`, `TryNow.jsx` (quick-check result)
+
+---
+
+### ConfirmEmail and EmailVerifyBanner
+
+**Location:** `/src/components/auth/ConfirmEmail.jsx`, `/src/components/auth/EmailVerifyBanner.jsx`
+
+**Purpose:** `ConfirmEmail` is the `/verify-email/:token` page: it confirms the link once (even under React StrictMode) and shows "Email confirmed" or why the link failed. `EmailVerifyBanner` is a slim bar shown by `App.jsx` on app pages while `user.emailVerified === false`, with **Resend email** and a close button that hides it for the tab session. Nothing is blocked while it shows.
 
 ---
 
@@ -684,13 +696,35 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 | results | object | Yes | - | Session results data |
 
 **Features:**
-- New badges pop up first (`BadgeUnlockToast`), one at a time; the card opens after the last
+- The results are a real dialog (`Modal` with `dismiss="escape"`) and open first; new badges (`BadgeUnlockToast`) are shown one at a time after them. Esc does what **Back to Dashboard** does, a tap outside does nothing
+- **Weak topics** card: topics under 50% correct in the session (worst first, up to three, named from the chapter's topics) with a **Practise these** button; with none, a plain **Practise again**. Props `weakTopics` and `onPractiseWeak`
+- **Practise** is the large primary action; the session rating is one line right under it
 - Total questions answered
 - Correct/incorrect count
 - Accuracy percentage
 - Time taken
 - Option to view answers or start new session
 - Pinned footer that stays on screen on every phone size: **Challenge on WhatsApp** (`ChallengeShareCard variant="footer"`, sessions with 3+ answers) above the primary action
+
+---
+
+## Feedback Components
+
+### FeedbackModal, FloatingFeedback and ReportProblemButton
+
+**Location:** `/src/components/feedback/FeedbackModal.jsx`, `/src/components/layout/FloatingFeedback.jsx`, `/src/components/feedback/ReportProblemButton.jsx`
+
+**Purpose:** One feedback dialog (`FeedbackModal`, built on `ui/Modal`) shared by every entry point. `FloatingFeedback` is a small **Help** pill on phones (bottom-left, above the tab bar, clear of the teacher AI button on the right); it is hidden on the practice screens, quiz attempts, challenge and join links and printable pages (`config/floatingFeedback.js`). `ReportProblemButton` opens the same form from the 404 page, the crash screen, the practice error state and the dashboard load error, with the page address and the error message (never a stack trace) attached. `utils/feedbackContext.js` adds the page, question, app version and a short device summary automatically.
+
+---
+
+## Public Section Components
+
+### PyqPage, PyqShareButton and PyqReturnCard
+
+**Location:** `/src/components/pages/PyqPage.jsx`, `PyqShareButton.jsx`, `PyqReturnCard.jsx`
+
+**Purpose:** The CBSE previous-year papers section. `PyqPage` renders the index, class and subject levels from `data/pyq.static.js` and the generated paper lists. `PyqShareButton` is **Send these papers to your class group** (share sheet on phones, WhatsApp link on desktop). `PyqReturnCard` is the closable "Done with the paper?" card; the rules for when it shows live in `utils/pyqReturnCard.js` and it renders nothing on the server, so prerendered HTML is unchanged.
 
 ---
 

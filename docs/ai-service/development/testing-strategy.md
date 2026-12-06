@@ -10,7 +10,7 @@ Current status and recommended approach for testing the AskAideAI AI Service.
 
 ## Current Status
 
-**12 test files exist:**
+**19 test files exist:**
 
 Integration tests (`tests/`):
 - `tests/test_api_endpoints.py` — API endpoint integration tests
@@ -27,6 +27,13 @@ Unit tests (`tests/unit/`):
 - `tests/unit/test_generate_question_robustness.py` — Question generation robustness
 - `tests/unit/test_document_cleaning.py` — Document cleaning tests
 - `tests/unit/test_paper_questions.py` — Written paper question tests
+- `tests/unit/test_question_context.py` — Trimmed question-generation context
+- `tests/unit/test_question_overshoot.py` — First-round over-asking for questions
+- `tests/unit/test_question_prompt.py` — Maths notation rules in the question prompt
+- `tests/unit/test_option_letters.py` — Option-letter stripping on MCQ options
+- `tests/unit/test_insight_prompts.py` — Second-person student insight prompts
+- `tests/unit/test_warmup.py` — Background warm-up switch
+- `tests/unit/test_rag_payload_batching.py` — Grouped topic payload writes
 
 All tests use pytest.
 
@@ -50,8 +57,8 @@ pytest tests/unit/ -v           # Unit tests only
 | Teacher agent | Yes (basic) | — |
 | **UploadService** | **No** | **High** |
 | **QueryService** | **No** | **High** |
-| **GenerateQuestionService** | **No** | **High** |
-| **LLMInsightsService** | **No** | **Medium** |
+| GenerateQuestionService | Partial (context, over-asking, prompt, option letters, robustness) | Medium |
+| LLMInsightsService | Partial (prompts only) | Medium |
 | **TopicSyncService** | **No** | **Medium** |
 | **Embedding** | **No** | **Medium** |
 | **LLM providers** | **No** | **Low** |
@@ -108,7 +115,7 @@ def mock_qdrant(mocker):
 
 | Metric | Current | Target |
 |--------|---------|--------|
-| Services tested | 3/10 (30%) | 8/10 (80%) |
+| Services tested | 4/10 (40%) | 8/10 (80%) |
 | Unit test coverage | ~20% | 60%+ |
 | Integration tests | 3 files | 8+ critical paths |
 | API endpoint coverage | Basic | All endpoints |

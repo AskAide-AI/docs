@@ -23,7 +23,7 @@ The rules the frontend code follows today. When in doubt, copy an existing file 
 
 ## Styling
 
-- Tailwind for layout and spacing. **Every color is a CSS variable** from `src/index.css` (`var(--bg-card)`, `var(--text-primary)`, `var(--accent)`, ...). Hard-coded colors such as `bg-white` or `bg-blue-500` break dark mode, which works by toggling the `.dark` class.
+- Tailwind for layout and spacing. **Every color is a CSS variable** from the theme files in `src/styles/themes/` (`var(--bg-card)`, `var(--text-primary)`, `var(--accent)`, ...). Tailwind's own palette is locked, so `bg-white` or `bg-blue-500` do not exist, and a hard-coded colour or font name is a lint error. Themes (Light, Dark, Notebook) work by setting `data-theme` on `<html>`. Build with the components in `src/components/ui`; raw `<button>`, `<input>` and `<select>` are a lint error. Text is at least 12 px and touch targets at least 44 px.
 - Grids: write `minmax(min(Npx, 100%), 1fr)`, never `minmax(Npx, 1fr)`. The app root clips overflow, so on a 320px phone a too-wide column is cut off instead of scrolling sideways.
 
 ```jsx
@@ -32,7 +32,7 @@ The rules the frontend code follows today. When in doubt, copy an existing file 
 
 ## Forms and controls
 
-- Forms use React Hook Form (`useForm`). Never keep form state in Redux. Zod is installed for schemas, but today's forms validate with React Hook Form's own rules.
+- Forms use React Hook Form (`useForm`). Never keep form state in Redux. Zod is not installed (removed 2026-11-19); forms validate with React Hook Form's own rules.
 - Use the shared controls instead of native ones: `ui/Dropdown` (not `<select>`), `ui/RangeSlider` (not `<input type="range">`), `common/ConfirmDialog` (not `window.confirm()`), `admin/overview/DatePicker` (not `<input type="date">`).
 
 ## State

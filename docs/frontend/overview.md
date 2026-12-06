@@ -22,9 +22,9 @@ sidebar_position: 20
 
 ## Architecture
 
-- **Public routes**: `/`, `/login`, `/signup`, `/try`, `/about`, `/pricing`, `/how-it-works`, `/blog`, `/for-schools`, `/class/...` (SEO pages), `/c/:code` (challenge a friend), `/join/:code` (join a teacher's class)
+- **Public routes**: `/`, `/login`, `/signup`, `/try`, `/about`, `/pricing`, `/how-it-works`, `/blog`, `/for-schools`, `/class/...` (SEO pages), `/cbse-previous-year-question-papers/...` (CBSE board papers), `/verify-email/:token`, `/c/:code` (challenge a friend), `/join/:code` (join a teacher's class)
 - **Protected routes** (JWT required): `/study`, `/dashboard`, `/profile`, `/progress`, `/referral`, `/quizzes`, `/c/:code/results`
-- **Role-protected routes**: `/admin` (SuperAdmin), `/teacher/*`, `/principal/*`, `/parent/*`, `/question-paper/*`
+- **Role-protected routes**: `/admin` (SuperAdmin), `/teacher/*`, `/principal/*`, `/parent/*`, `/school-ops/*`, `/question-paper/*`
 
 ### State Management
 
@@ -32,7 +32,7 @@ sidebar_position: 20
 - `profileSlice` — user object (name, role, image)
 - `sessionSlice` — study sessions, answers
 - `aiAgentSlice` — AI assistant conversations
-- `ThemeContext` / `SoundContext` — persisted to localStorage
+- `ThemeContext` / `SoundContext` — persisted to localStorage (three themes: Light, Dark and Notebook)
 - `useNotifications` — small shared store (outside Redux) for the notification bell's unread count and panel
 
 ### API Layer
@@ -57,6 +57,8 @@ Unified Axios instance at `src/api/axios.js`:
 9. **Challenges & Referral** — Challenge a friend on WhatsApp, Refer & Earn gifts, invite attribution
 10. **Class Links** — Teachers self-sign-up and bring students in with a link or QR code
 11. **Notifications** — In-app bell, panel and toast
+12. **School Ops** — Fees, attendance (with WhatsApp messages to parents), timetable, gradebook, TC, notices, logins, year-end promotion and student import for principals and teachers
+13. **CBSE Previous-Year Papers** — Official Class 10 and 12 papers and marking schemes (2022 to 2026) for search visitors, with a no-login chapter check
 
 ## AI Integration
 

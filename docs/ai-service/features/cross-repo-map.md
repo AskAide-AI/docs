@@ -109,8 +109,8 @@ User's Browser
 | `DELETE /chapters` | `POST /v1/delete-document` | JSON `{ class_id, subject_id, chapter_id }` | Delete from RAG |
 | `POST /chapters/check-rag-status` | `POST /v1/search-document` | JSON | Check RAG existence |
 | `POST /questions/batch/:chapterId/...` | — | Calls AI when DB has insufficient questions | Internal _callAIService() |
-| `GET /topic-progress/ai-insights/subject/:subjectId` (user from the JWT) | `GET /v1/ai-insights/subject` | Query params | AI learning insights |
-| `GET /topic-progress/ai-insights/:userId/chapter/:chapterId` | `GET /v1/ai-insights/chapter` | Query params | AI learning insights |
+| `GET /topic-progress/ai-insights/subject/:subjectId` (user from the JWT) | `GET /v1/ai-insights/subject` | Query params | AI learning insights (the Backend caches them and applies a daily limit per user) |
+| `GET /topic-progress/ai-insights/chapter/:chapterId` (user from the JWT) | `GET /v1/ai-insights/chapter` | Query params | AI learning insights (cached, daily limit) |
 | `POST /api/v1/ai-assistant` | `POST /v1/ai-agent` | JSON | AI content generation — returns `generation_id` |
 | `POST /api/v1/ai-assistant/continue` | `POST /v1/ai-agent` | JSON (with `session_id`) | Continue clarification session |
 | `GET /api/v1/ai-assistant/export/:generationId` | `GET /v1/ai-agent/generation/{generationId}` (lookup) + backend generates PDF | — | PDF export via Puppeteer |
@@ -119,6 +119,7 @@ User's Browser
 | — (called from backend controller) | `GET /v1/ai-agent/generation/{id}` | Path param | Single generation lookup |
 | `GET /api/v1/admin/system/llm/status`, `GET .../models` (`llmSystem.service.js`) | `GET /v1/admin/llm/status`, `GET /v1/admin/llm/models` | Query params (`freeOnly` → `free_only`) | SuperAdmin AI System tab: live LLM, model suggestions |
 | `POST /api/v1/admin/system/llm/test`, `/active`, `/reset` (`llmSystem.service.js`) | `POST /v1/admin/llm/test`, `/active`, `/reset` | JSON; admin email sent as `requested_by` | Test a model; switch the live LLM instantly; back to env default. 400/409/503/504 passed through, not mapped to 502 |
+| `POST /api/v1/admin/system/llm/features/:feature`, `.../reset` (`llmSystem.service.js`) | `POST /v1/admin/llm/features/{feature}`, `/features/{feature}/reset` | JSON; admin email sent as `requested_by` | Give one AI feature (PDF processing, practice questions, assistant chat, assistant content, insights) its own model and/or temperature, or make it follow the live model again |
 
 **Key cross-repo contract:** The AI Service returns `generation_id` in every successful `/v1/ai-agent` response. The Backend forwards this as `generationId` to the Frontend. The Frontend uses it to display a "Download PDF" button and (in future) a "Modify" button.
 
@@ -210,7 +211,7 @@ Frontend requests insights
 | — | — | `REDIS_HOST` | Redis cache host |
 | — | — | `LLM_PROVIDER` | Default LLM provider (overridable live from /admin → AI System) |
 | — | — | `LLM_TEST_TIMEOUT`, `LLM_SETTINGS_SCOPE` | Admin model-check cap (s); optional scope of the saved LLM choice |
-| — | — | `EMBEDDING_PROVIDERS` | Embedding fallback chain |
+| — | — | `EMBEDDING_PROVIDERS` | Embedding fallback chain (default `ollama,google`) |
 
 ---
 

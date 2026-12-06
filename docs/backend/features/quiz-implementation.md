@@ -26,8 +26,27 @@ Building an async-first quiz mode for the Teacher Dashboard with:
 2. **Quiz Types:** MCQ + Fill-in-blanks (matching existing Question model)
 3. **Access Control:** Using existing `TeacherStudent` model - teachers can only assign quizzes to their assigned students
 4. **Scoring:** Auto-grading for objective questions only (no subjective answers in Phase 1)
+5. **Fill-in-the-blank marking is forgiving, multiple-choice is exact:** see "Answer marking" below
 
 > **Note:** Phase 2 (Live Quiz Mode) is intentionally excluded from this plan. It will require WebSocket integration and real-time leaderboards.
+
+---
+
+## Answer marking
+
+Marking happens on the server.
+
+**Quiz answers** (`POST /api/v1/quiz/attempt/:attemptId/answer`):
+
+- A multiple-choice answer is correct only when it equals the stored correct option exactly.
+- A typed fill-in-the-blank answer is compared with `sameAnswer()` (`src/shared/utils/sameAnswer.js`), which ignores letter case (phone keyboards capitalise the first letter), spaces, a hyphen between two letters (`sodium-chloride`), and a trailing full stop. It turns subscript and superscript digits into plain ones, so `CO₂` equals `CO2`. Letters and digits still have to match, and a minus sign is kept, so `2` is not `3` and `-3` is not `3`. An empty answer is never correct. The frontend carries an identical copy of this function so the practice screen and the server agree.
+
+**Daily challenge** (`POST /api/v1/daily-challenge/:userId/complete`):
+
+- The score is computed on the server from the challenge's own questions. A client-sent `isCorrect` is ignored, so nobody can post a perfect score.
+- One answer per challenge question is kept (the first one); answers to other questions are dropped; a blank answer is not counted; at least one valid answer is needed (`400 NO_VALID_ANSWERS`). Answers are compared trimmed, with inner spaces collapsed, ignoring case.
+- The challenge is completed with one guarded update (`completed: false` in the filter), so a double tap or a retry cannot complete it twice or overwrite the first result: the repeat returns the first result.
+- A new challenge draws multiple-choice questions only, because the challenge player shows tap-to-answer options. Today's challenge carries each question's `questionType`.
 
 ---
 
@@ -165,7 +184,7 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
 | 2 | `GET` | `/api/v1/quiz/:quizId` | Get quiz details |
 | 3 | `PUT` | `/api/v1/quiz/:quizId` | Update quiz |
 | 4 | `DELETE` | `/api/v1/quiz/:quizId` | Delete quiz (draft only) |
-| 5 | `GET` | `/api/v1/quiz/teacher/:teacherId` | List teacher's quizzes |
+| 5 | `GET` | `/api/v1/quiz/teacher/:teacherId` | List teacher's quizzes (each row has `effectiveStatus`; the response has `counts`) |
 | 6 | `POST` | `/api/v1/quiz/:quizId/publish` | Publish quiz |
 | 7 | `POST` | `/api/v1/quiz/:quizId/close` | Close quiz |
 | 8 | `POST` | `/api/v1/quiz/:quizId/clone` | Duplicate quiz |
@@ -204,6 +223,21 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
       "totalMarks": 0,
       "settings": { ... }
     }
+  }
+}
+```
+
+### Teacher Quiz List Response
+
+`GET /api/v1/quiz/teacher/:teacherId` returns `{ quizzes, counts, pagination }`. A published quiz whose deadline has passed is closed for students, so its row reads `effectiveStatus: "closed"` while the stored `status` stays `published` until the teacher acts (nothing is written). The `?status=` filter (`draft`, `published`, `closed`) follows the effective status. `counts` is `{ total, draft, published, closed }` for the whole list: it ignores the status filter and the page.
+
+```json
+{
+  "success": true,
+  "data": {
+    "quizzes": [{ "_id": "...", "title": "...", "status": "published", "effectiveStatus": "closed" }],
+    "counts": { "total": 12, "draft": 2, "published": 6, "closed": 4 },
+    "pagination": { "page": 1, "limit": 10, "total": 12, "pages": 2 }
   }
 }
 ```
@@ -304,7 +338,7 @@ src/modules/quiz/
 
 2. **Quiz Retakes:** If student can retake, should we keep best score, latest score, or average?
 
-3. **Partial Credit:** For fill-in-blanks, should we support partial matches (case-insensitive, trimmed)?
+3. **Partial Credit:** For fill-in-blanks, should we support partial matches (case-insensitive, trimmed)? _Decided: no partial marks, but a typed answer is matched ignoring case, spaces and `CO₂` = `CO2` (see "Answer marking")._
 
 4. **Student View:** Should students see which questions they got wrong immediately, or only after deadline?
 

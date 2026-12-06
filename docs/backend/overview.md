@@ -16,7 +16,7 @@ sidebar_position: 290
 | Database | MongoDB + Mongoose (schema indexes built at startup) |
 | Auth | JWT (access + single-use refresh tokens) |
 | Validation | Joi schemas |
-| Caching | In-process cache for the study hierarchy; Redis code path is inactive (`ioredis` is not installed) |
+| Caching | In-process cache for the study hierarchy; a shared cache (Redis when `REDIS_URL` is set, else an in-process LRU) for AI insights, leaderboards and daily limits |
 | Scheduling | `node-cron` (badge sweep, daily notifications, keep-alive) |
 | Email | SendGrid HTTPS API |
 | PDF | Puppeteer-core + @sparticuz/chromium |
@@ -30,7 +30,7 @@ sidebar_position: 290
 **Request lifecycle:**
 ```
 helmet → rate limiter → CORS → compression → Winston logger
-  → body parser → Auth middleware (JWT) → Role guard
+  → body parser + cookies + CSRF origin check → input sanitiser → Auth middleware (JWT) → Role guard
   → Joi validator → Controller → Service → Mongoose → MongoDB
 ```
 

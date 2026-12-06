@@ -61,6 +61,8 @@ All role guards also allow `SuperAdmin`.
 | **AI Service** | API Key | `x-api-key: <shared-secret>` |
 | **AI Service** (skip) | Public | `/ping`, `/health`, `/health/live`, `/health/ready`, `/docs`, `/redoc` |
 
+**Cookies (SEC-13, SEC-7).** Login, Google login, signup, demo login and `/authenticate/refresh` also set httpOnly cookies `aa_at` (access, path `/`) and `aa_rt` (refresh, path `/api/v1/authenticate`); `/authenticate/logout` clears them. The JSON body still carries `tokens`. Auth reads `Authorization: Bearer` first, else `aa_at`; `/authenticate/refresh` and `/logout` read `body.refreshToken` first, else `aa_rt` (`400 MISSING_REFRESH_TOKEN` if neither). A POST/PUT/PATCH/DELETE that has an auth cookie and no Authorization header must come from an allowed Origin/Referer, else `403 CSRF_ORIGIN`.
+
 ## Rate Limiting
 
 | Scope | Limit |
@@ -80,7 +82,7 @@ All role guards also allow `SuperAdmin`.
 | Method | Path | Auth | Body / Notes |
 |--------|------|------|-------------|
 | POST | `/login` | loginLimiter | `{ userName, password }` → `{ user, tokens: { accessToken, refreshToken, expiresIn } }` |
-| POST | `/signup` | registerLimiter | `{ userName, name, email, password, confirmPassword, accountType?: 'Student' \| 'Teacher' (default `'Student'`), contactNumber?, referralCode?, acquisition?: UserAcquisition }` → `{ user, tokens, referral: ReferralAttribution \| null }`. Any other `accountType` → `400`; Principals are created by an admin, parents through the parent module. A bad/stale `referralCode` never fails signup; it just comes back `attributed: false`. |
+| POST | `/signup` | registerLimiter | `{ userName, name, email, password, confirmPassword, accountType?: 'Student' \| 'Teacher' (default `'Student'`), contactNumber?, referralCode?, acquisition?: UserAcquisition }` → `{ user, tokens, referral: ReferralAttribution \| null }`. `user.emailVerified` is `false` and a confirm link is emailed (AUTH-1; a mail failure never fails signup). Any other `accountType` → `400`; Principals are created by an admin, parents through the parent module. A bad/stale `referralCode` never fails signup; it just comes back `attributed: false`. |
 | POST | `/google` | loginLimiter | `{ idToken, referralCode?, acquisition?: UserAcquisition, accountType?: 'Student' \| 'Teacher' }` (Google ID token) → `{ user, tokens, isNewUser, referral: ReferralAttribution \| null }`. Verifies the token with Google, then **finds by googleId**, else **links by email**, else **auto-creates a `Student`**. `referralCode`/`acquisition` are used only when this call creates the account. |
 | POST | `/refresh` | none | `{ refreshToken }` → `{ tokens: { accessToken, refreshToken, expiresIn } }` |
 | POST | `/logout` | none | `{ refreshToken }` → revokes token |
@@ -88,6 +90,8 @@ All role guards also allow `SuperAdmin`.
 | POST | `/reset-password-token` | resetLimiter | `{ email }` |
 | POST | `/reset-password` | resetLimiter | `{ token, password, confirmPassword }` — revokes all refresh tokens |
 | POST | `/verify-email` | none | `{ email, otp }` — OTP TTL: 5 min |
+| POST | `/verify-email-link` | verifyLimiter | AUTH-1: `{ token }` (64 hex, from the signup email's `/verify-email/:token` link; single use, 7 days) → `{ verified: true }`; `400 VERIFY_LINK_INVALID` when expired or already used |
+| POST | `/resend-verification` | auth, 3/hour | AUTH-1: new link to the signed-in user → `{ sent: true }`, or `{ alreadyVerified: true }` unless `user.emailVerified === false` |
 
 **Token model:**
 - `accessToken`: short-lived JWT (2h expiry), sent as `Authorization: Bearer` header
@@ -185,7 +189,7 @@ School-only classes (Nursery–5th) exist for the school office (sections, stude
 |--------|------|-------|
 | POST | `/` | Create session |
 | DELETE | `/` | Admin |
-| GET | `/user/:userId` | All sessions |
+| GET | `/user/:userId` | A user's sessions, newest first, paginated. Optional `period=today`, `week` or `month` (IST calendar days: today; the last 7 days incl. today; the last 30) and `answered=1` (drop zero-question sessions); `pagination.totalItems` counts the same filtered rows. |
 | PATCH | `/:id/end` | End with score |
 | GET | `/:id` | Get session |
 | GET | `/last-incomplete/:userId` | Resume |
@@ -204,10 +208,10 @@ School-only classes (Nursery–5th) exist for the school office (sections, stude
 |--------|------|------|-------|
 | GET | `/progress/chapter/:chapterId` | `auth` | userId from JWT. Response includes `isStartable: boolean` (topics exist AND RAG-indexed) for the requested chapter. |
 | GET | `/progress/subject/:subjectId` | `auth` | userId from JWT. Each entry in `data.chapters[]` includes `isStartable: boolean` — the frontend gates the "Start Learning" CTA (`ChapterList.jsx`, `StudyConfig.jsx`) on this flag the same way it already gates chapter selection on `/study/configuration`'s `isStartable`. |
-| GET | `/ai-insights/chapter/:chapterId` | `auth` | Proxies to AI Service `/v1/ai-insights/chapter` |
-| GET | `/ai-insights/subject/:subjectId` | `auth` | Proxies to AI Service `/v1/ai-insights/subject` |
+| GET | `/ai-insights/chapter/:chapterId` | `auth` | Proxies to AI Service `/v1/ai-insights/chapter`. **Cached** until the student's progress in that chapter changes (max 1 day); header `X-Insight-Cache: hit \| miss \| stale`. Daily fresh-insight limit per user (`AI_INSIGHTS_DAILY_LIMIT`, default 20, shared with subject): past it the last insight is returned (`stale`), or `429 AI_DAILY_LIMIT` |
+| GET | `/ai-insights/subject/:subjectId` | `auth` | Proxies to AI Service `/v1/ai-insights/subject`; cached and limited like chapter |
 | GET | `/mastery-summary` | `auth` | userId from JWT |
-| GET | `/teacher/class-insights` | `auth` + `isTeacher` | teacherId from JWT |
+| GET | `/teacher/class-insights` | `auth` + `isTeacher` | teacherId from JWT. Cached 3 h per teacher + subject; daily limit `AI_TEACHER_INSIGHTS_DAILY_LIMIT` (default 30), `429 AI_DAILY_LIMIT` |
 
 ### 1.12 Progress Dashboard (`/api/v1/progress`)
 
@@ -224,11 +228,11 @@ School-only classes (Nursery–5th) exist for the school office (sections, stude
 
 ### 1.14 Daily Challenge (`/api/v1/daily-challenge`)
 
-| Method | Path |
-|--------|------|
-| GET | `/:userId` |
-| POST | `/:userId/complete` |
-| GET | `/:userId/history` |
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/:userId` | Today's challenge (generated on first call; MCQs only). Correct answers hidden until completed. |
+| POST | `/:userId/complete` | `{ answers: [{ questionId, selectedOption, timeSpent? }] }`. **Scored on the server** against the challenge's own questions (a client `isCorrect` is ignored); one answer per question, others dropped. 400 `NO_VALID_ANSWERS`, 404 `NO_DAILY_CHALLENGE`. Completing twice returns the first result. |
+| GET | `/:userId/history` | |
 
 ### 1.15 Session Feedback (`/api/v1/session-feedback`)
 
@@ -281,14 +285,14 @@ School-only classes (Nursery–5th) exist for the school office (sections, stude
 
 | Method | Path | Auth | Notes |
 |--------|------|------|-------|
-| GET | `/questions/search` | auth | Question bank search |
+| GET | `/questions/search` | auth | Question bank search. Query: `classId` and `subjectId` required; `chapterIds` (comma-separated) optional, none = every chapter of the subject |
 | GET | `/student/available` | auth | |
 | GET | `/student/history` | auth | |
 | POST | `/:quizId/start` | auth | |
 | POST | `/attempt/:attemptId/answer` | auth | |
 | POST | `/attempt/:attemptId/submit` | auth | |
 | GET | `/attempt/:attemptId/result` | auth | |
-| GET | `/teacher/:teacherId` | auth | |
+| GET | `/teacher/:teacherId` | auth, owner or SuperAdmin | `TeacherQuizList` `{ quizzes, counts, pagination }`. Each row has `effectiveStatus` (a published quiz past its deadline reads `closed`; nothing is stored). `?status=` filters on the effective status, and `counts` `{ total, draft, published, closed }` is for the whole list (ignores the status filter and the page). |
 | POST | `/` | auth | Create |
 | GET | `/:quizId` | auth | |
 | PUT | `/:quizId` | auth | |
@@ -344,7 +348,7 @@ All require `auth, isTeacher` (applied at router level).
 
 | Method | Path |
 |--------|------|
-| GET | `/:teacherId/my-assignments` |
+| GET | `/:teacherId/my-assignments` | Optional `includeLinks=1` also lists the classes of the teacher's active class join links (0 students until someone joins), for teachers with no admin assignment. |
 | GET | `/:teacherId/subject/:subjectId/dashboard` |
 | GET | `/:teacherId/subject/:subjectId/students` |
 | GET | `/:teacherId/subject/:subjectId/chapter/:chapterId/analytics` |
@@ -360,6 +364,9 @@ All require `auth, isTeacher` (applied at router level).
 | GET | `/` |
 | GET | `/:id` |
 | PUT | `/:id` |
+| PATCH | `/:id/academic` — `{ currentAcademicYear?: "2026-27" \| null, mediums?: Medium[] }` (Principal own school / SuperAdmin) → `School`. `400 BAD_ACADEMIC_YEAR` / `BAD_MEDIUM` / `MISSING_FIELDS`, `403 NOT_YOUR_SCHOOL`. SCH-16 |
+
+**Academic year (SCH-16):** every school-ops `academicYear` (fee structures, invoices, exam plans, timetable versions, TCs, and the `?academicYear=` list filters) is two consecutive years. Any of `2026-27`, `2026–27`, `2026/27`, `2026-2027` is accepted and stored as `2026-27`; anything else → 400 "academicYear must be two consecutive years, like 2026-27".
 
 ### 1.26 Sections (`/api/v1/sections`)
 
@@ -370,7 +377,9 @@ All require `auth, isTeacher` (applied at router level).
 | GET | `/school/:schoolId` |
 | GET | `/school/:schoolId/class/:classId` |
 | GET | `/:sectionId` |
-| PUT | `/:sectionId` |
+| PUT | `/:sectionId` — `{ name?, isActive?, medium?: Medium \| null, classTeacherId?: string \| null }` (`400 BAD_MEDIUM`, `400 NOT_A_SCHOOL_TEACHER`) |
+
+**Who writes a section's attendance and marks (SCH-13):** Principal/SuperAdmin always; the section's class teacher always. `POST /attendance/days/mark`: once a class teacher is set, only they. `POST /attendance/periods/mark`: also a teacher in the section's live (published) timetable, or that day's substitute. `POST /gradebook/marks`: also the teacher timetabled for that subject in that section. A section with no class teacher and nothing timetabled stays open to every teacher of the school. Refusal → `403 NOT_SECTION_TEACHER` with a message naming who can.
 | DELETE | `/:sectionId` |
 
 ### 1.27 Student (`/api/v1/student`)
@@ -385,7 +394,7 @@ All require `auth, isTeacher` (applied at router level).
 | Module | Path | Endpoints |
 |--------|------|-----------|
 | Leaderboard | `/api/v1/leaderboard` | `GET /` → top 10 of **this week** (from Monday 00:00 IST) `{ userId, name (first name), totalScore, totalQuestions, accuracy }[]`, `GET /subject/:subjectId` (all-time) |
-| Feedback | `/api/v1/feedback` | `POST /` |
+| Feedback | `/api/v1/feedback` | `POST /` (public, optional auth; 10 an hour per signed-in user, 5 an hour per IP for guests) body `{ name, email?, feedback, source?: public_link\|in_app\|question_report, category?: wrong_question\|app_problem\|hard_to_understand\|idea, context?: { path, questionId, sessionId, version, device, error } (short strings; `device` is a summary like "Android Chrome 126, 390x844", `error` a message only, no stack), replyNumber?: 10-digit mobile (stored for Teacher and Principal accounts only, ignored for others; 400 `INVALID_PHONE` if malformed), website? (honeypot) }`; `GET /admin` (`?status=&source=&category=&page=&limit=`), `PATCH /admin/:id`, `DELETE /admin/:id` (permanent; 400 bad id, 404 not found) (admin routes SuperAdmin) |
 | API Logs | `/api/v1/logs` | `GET /`, `DELETE /`, `GET /stats` |
 | Stats | `/api/v1/stats` | `GET /public` |
 | Admin Metrics | `/api/v1/admin/metrics` | `GET /overview`, `GET /users`, `GET /content`, `GET /engagement`, `GET /question-jobs`, `GET /new-users`, `GET /feedback-insights` (all SuperAdmin) |
@@ -512,6 +521,8 @@ Backend → GET /v1/ai-insights/{chapter,subject}
    → LLM analyzes → Return insight string
 ```
 
+**Daily AI limits (COST-1).** `POST /ai-assistant`, `/ai-assistant/continue` and `/ai-assistant/stream` count against a per-teacher daily cap (`AI_AGENT_DAILY_LIMIT`, default 40; SuperAdmin exempt). Responses carry `X-Daily-Limit` / `X-Daily-Remaining`; over the cap → `429 { success: false, code: 'AI_DAILY_LIMIT', message }`. All daily limits reset at midnight IST. Counters and the insight cache live in Redis when the backend has `REDIS_URL`, otherwise in process memory (per instance).
+
 ## Error Codes
 
 | Code | Meaning |
@@ -552,12 +563,12 @@ Base: `/api/v1/fees`. All require JWT. Masters/structures/settings/concession/ca
 | GET | `/fees/heads?schoolId=` | query (auto-scoped to own school) | `{ heads: FeeHeadMaster[] }` |
 | PATCH | `/fees/heads/:id` | `{ name?, amount?, type? }` future structures only | `FeeHeadMaster` |
 | POST | `/fees/heads/:id/retire` | `{ reason }` soft-delete, old structures keep working | `FeeHeadMaster` |
-| POST | `/fees/structures` | `{ schoolId, academicYear, classId?, name, headIds[]?, inlineHeads[]?, installments?, dueDates?, lateFinePerDay? }` creates DRAFT | `FeeStructure` |
+| POST | `/fees/structures` | `{ schoolId, academicYear, classId, name, headIds[]?, inlineHeads[]?, installments?, dueDates?, lateFinePerDay? }` creates DRAFT. **`classId` required** (400 `CLASS_REQUIRED`, 404 `CLASS_NOT_FOUND`) — SCH-10 | `FeeStructure` |
 | POST | `/fees/structures/:id/publish` | `{ reason? }` DRAFT→PUBLISHED | `FeeStructure` |
 | GET | `/fees/structures?schoolId=&academicYear=&status=` | query | `{ structures: FeeStructure[] }` |
-| POST | `/fees/invoices/generate` | `{ schoolId, structureId, studentIds[], dueDate?, installmentNo?, allInstallments? }` idempotent; `allInstallments: true` bills every instalment at once, each with its own due date (bill the year ahead); first success locks structure. `installmentNo` > structure's instalments → `400 BAD_INSTALLMENT`; non-students / other schools → `403 NOT_YOUR_STUDENT`; students who left (TC) → `400 STUDENT_LEFT` | `{ invoices: FeeInvoice[], skipped: {studentId,reason}[] }` |
-| GET | `/fees/invoices?schoolId=&status=&studentId=` | query, paginated `page/limit` | `{ invoices, pagination }` |
-| GET | `/fees/defaulters?schoolId=&academicYear=` | query | `{ defaulters: FeeInvoice[], total }` |
+| POST | `/fees/invoices/generate` | `{ schoolId, structureId, studentIds[], dueDate?, installmentNo?, allInstallments? }` idempotent; `allInstallments: true` bills every instalment at once, each with its own due date (bill the year ahead); first success locks structure. `installmentNo` > structure's instalments → `400 BAD_INSTALLMENT`; non-students / other schools → `403 NOT_YOUR_STUDENT`; students who left (TC) → `400 STUDENT_LEFT`; a student whose section is in another class than the structure's (or has no section) → `400 WRONG_CLASS` (SCH-10; class-less legacy/demo structures skip this) | `{ invoices: FeeInvoice[], skipped: {studentId,reason}[] }` |
+| GET | `/fees/invoices?schoolId=&status=&studentId=` | query, paginated `page/limit` | `{ invoices, pagination }`; each invoice also carries `studentName`, `admissionNo`, `classSection` (blank when the student record is gone) so the fee counter can show who it is for |
+| GET | `/fees/defaulters?schoolId=&academicYear=` | query | `{ defaulters: FeeInvoice[], total }`; rows carry `studentName`, `admissionNo`, `classSection` like `/fees/invoices` |
 | GET | `/fees/dues/check?schoolId=&studentId=` | query (TC-block check) | `{ hasDues, openInvoices }` |
 | PATCH | `/fees/invoices/:id/concession` | `{ concession, reason }` Principal only, audit-written | `FeeInvoice` |
 | POST | `/fees/invoices/:id/cancel` | `{ reason }` Principal only, unpaid only | `FeeInvoice` |
@@ -566,6 +577,7 @@ Base: `/api/v1/fees`. All require JWT. Masters/structures/settings/concession/ca
 | POST | `/fees/payments/:id/reconcile` | `{ success, gatewayRef?, reason? }` — `reason` (3–300) required when `success: false` (reject; `400 REASON_REQUIRED`), stored as `rejectReason` and shown to the parent. Records `settledBy`/`settledAt`; confirming a parent claim makes the confirming staff member its `receivedBy` (counts in their day book). PENDING→SUCCESS/FAILED, claimed atomically (a retry → `400 ALREADY_SETTLED`); money beyond the due is kept in `amountPaidPaise` (due stays 0) | `{ payment, invoice }` |
 | POST | `/fees/payments/:id/refund` | `{ reason }` Principal only, new REFUND row; once per payment (`400 ALREADY_REFUNDED`) | `{ refund, invoice }` |
 | GET | `/fees/collections?schoolId=&from=&to=&receivedBy=&page=&limit=` | Teacher/Principal (scoped; a Teacher always sees only what they collected). IST day range, max 1 year; `limit` ≤ 5000 for print/export | `{ from, to, rows: [{_id,receiptNo,at,status,mode,transactionRef,amountPaise (refund negative),months,source (office\|parent),student:{name,admissionNo,classSection},receivedByName}], pagination, totals: { byMode:{cash,upi,bank,online}, collectedPaise, refundsPaise, netPaise, receipts, pending:{paise,count} }, byCashier: [{id,name,collectedPaise,refundedPaise,netPaise,receipts}] }` — the day book; pending UPI is listed but not counted |
+| GET | `/fees/collections/export?schoolId=&from=&to=` | Principal/SuperAdmin only. Same range rules as the day book | A `text/csv` download (UTF-8 with BOM, CRLF): one row per payment — date and time (IST), receipt no, status, mode, UTR, amount in INR (refund negative), months covered, entered by, student, admission no, class-section, received by. Cells starting `= + - @` are prefixed with `'`. File name `fee-ledger_<from>_to_<to>.csv` |
 | GET | `/fees/students/:studentId/bills?schoolId=` | Teacher/Principal (scoped). Open bills oldest due first, late fines refreshed | `{ bills: (FeeInvoice & { label, structureName, installments, advanceDiscountPct })[] }` |
 | POST | `/fees/payments/collect` | `{ schoolId?, studentId, invoiceIds[] \| amount, mode, transactionRef?, clientRequestId?, notes?, expectedTotalPaise?, preview? }` — one payment, one receipt for several bills (advance / multi-month). `invoiceIds` = those bills in full; `amount` = spread oldest-first (last may be part-paid; more than all open bills → `400 MORE_THAN_DUE`). Advance discount: when every remaining bill of a structure is paid together, its `advanceDiscountPct` comes off the bills not yet due (stored as concession, audited). All bills change together or none (`409 BILLS_CHANGED`, also when the total differs from `expectedTotalPaise`). `preview: true` returns only the plan | preview: `{ plan: { allocations: [{invoiceId,label,dueDate,duePaise,discountPaise,payPaise,partial}], discountPaise, totalPaise } }`; record: `{ payment: FeePayment, plan, duplicate }` |
 | PATCH | `/fees/structures/:id/advance-discount` | `{ advanceDiscountPct (0–50), reason }` Principal, audited `DISCOUNT_RULE` | `FeeStructure` |
@@ -587,6 +599,8 @@ Base: `/api/v1/attendance`. All require JWT. Settings/regularize/bulk-audit = `i
 | POST | `/attendance/periods/mark` | `{ schoolId, sectionId, date?, periodNo, subjectId?, teacherId?, entries[], reason? }` flag-gated; same entry, working-day and lock rules as the day register (Principal post-lock edit needs `reason`) | `{ dayId, period }` |
 | GET | `/attendance/monthly?schoolId=&sectionId=&studentId=&year=&month=` | query, computed on read (half=0.5, leave excluded) | `{ workingDays, present, absent, half, leave, pct }` |
 | GET | `/attendance/absentees?schoolId=&date=` | query (parent-call list) | `{ date, count, absentees }` |
+| GET | `/attendance/absentee-alerts?schoolId=&date=` | query (Teacher/Principal, scoped; SCH-5) | `{ date, pending, alerts: [{ _id, studentId, studentName, section, kind: 'ABSENT'\|'HALFDAY', status, sentAt, phone (10-digit parent mobile or null), messageHi (Devanagari), messageEn }] }` — the day register queues one message per absent/half-day child, naming the child; the screen opens `wa.me/91<phone>?text=…` (no paid messaging) |
+| POST | `/attendance/absentee-alerts/:id/sent` | `{ schoolId? }` (Teacher/Principal, scoped) | `{ _id, status: 'SENT', sentAt }` — PENDING → SENT; a repeat is harmless; another school's id `404 ALERT_NOT_FOUND` |
 | POST | `/attendance/staff/mark` | `{ schoolId, staffId, date?, status?, leaveType? }` **Principal only**; `staffId` must be a Teacher/Principal of the school (`400 NOT_STAFF`) | `StaffAttendance` |
 | GET | `/attendance/staff/day?schoolId=&date=` | query | `{ date, count, rows }` |
 | POST | `/attendance/staff/:id/regularize` | `{ status?, leaveType?, reason }` Principal only | `StaffAttendance` |
@@ -595,14 +609,15 @@ Base: `/api/v1/attendance`. All require JWT. Settings/regularize/bulk-audit = `i
 
 ## Onboarding Module (bulk import + transfer certificates)
 
-Import: `POST /school/import-students` (Principal own-school / SuperAdmin). Body `{ schoolId, rows[{admissionNo,name,className,sectionName,parentPhone?, ...StudentRecordInput}] }` max 500 rows; per-row validate, auto-create missing sections, idempotent on `schoolId+admissionNo`. Optional record columns (`dateOfBirth, gender, fatherName, motherName, guardianName, category, nationality, admissionDate, admissionClass, pen, apaar`) go to `User.studentRecord`: dates read **day first** (`12/03/2014`, `12-03-2014`, `12.03.2014`, `12 Mar 2014`, ISO `2014-03-12`); impossible dates, a future DOB or an age \< 2 / > 25, a PEN that is not 11 digits (a 12-digit one is refused as Aadhaar-like), an APAAR that is not 12 digits, an APAAR already used in the school, or an unknown category/gender fail the row with the reason. **Re-import never overwrites**: an existing student only gets blank record fields filled (one conditional pipeline update) → `updated[{row, admissionNo, studentId, filled, kept, sectionLinked}]` (`kept` = sheet differed from a saved value, which stayed), audited as `StudentRecordAudit` `IMPORT`; nothing to fill → `skipped`. Response `ImportResult { created, updated, skipped, failed, total }`. **Aadhaar is never stored** (no field; unknown keys are refused). Student logins minted as `adm<schoolcode><admissionNo>` with random bcrypt password + dicebear avatar; parent phone → `Profile.contactNumber`.
+Import: `POST /school/import-students` (Principal own-school / SuperAdmin). Body `{ schoolId, rows[{admissionNo,name,className,sectionName,parentPhone?, ...StudentRecordInput}] }` max 500 rows; per-row validate, auto-create missing sections, idempotent on `schoolId+admissionNo`. Optional record columns (`dateOfBirth, gender, fatherName, motherName, guardianName, category, nationality, admissionDate, admissionClass, pen, apaar, address`) go to `User.studentRecord`: dates read **day first** (`12/03/2014`, `12-03-2014`, `12.03.2014`, `12 Mar 2014`, ISO `2014-03-12`); impossible dates, a future DOB or an age \< 2 / > 25, a PEN that is not 11 digits (a 12-digit one is refused as Aadhaar-like), an APAAR that is not 12 digits, an APAAR already used in the school, or an unknown category/gender fail the row with the reason. **Re-import never overwrites**: an existing student only gets blank record fields filled (one conditional pipeline update) → `updated[{row, admissionNo, studentId, filled, kept, sectionLinked}]` (`kept` = sheet differed from a saved value, which stayed), audited as `StudentRecordAudit` `IMPORT`; nothing to fill → `skipped`. Response `ImportResult { created, updated, skipped, failed, total }`. **Aadhaar is never stored** (no field; unknown keys are refused). Student logins minted as `adm<schoolcode><admissionNo>` with random bcrypt password + dicebear avatar; parent phone → `Profile.contactNumber`.
 
-TC: `POST /tc/request` (Teacher/Principal, scoped) body `{ schoolId, studentId, academicYear?, reason, override? }`. Lifecycle: a **Teacher's** request becomes `PENDING` (no TC number; `tcNo` = `PENDING-<rowId>`) and waits for the principal → `201 { tc: PENDING, pending: true }`; a **Principal's / SuperAdmin's** request issues at once → `201 { tc: ISSUED }` with atomic `tcNo` (`TC26-000123`). One PENDING per student (unique partial index): a repeat request returns the waiting one (`200 { duplicate: true, pending: true }`), and a repeat when an ISSUED TC exists returns it (`duplicate: true`). Dues: the server sums ALL open dues across years (late fines brought up to date first). **RTE Act s.5(3): Classes 1–8 (class `grade <= 8`, from `User.sectionId → Section.classId → Class.grade`) are never blocked for dues** — the TC issues, the dues stay on the fee record and the row carries `rteDues: true` + `duesSnapshotPaise`. Classes 9–12 (or no class) with dues and no Principal override = `409 { tc: BLOCKED, duesPaise }` (paper-trail row `BLOCKED-<rowId>`); a Teacher sending `override: true` while dues are open gets `403 OVERRIDE_PRINCIPAL_ONLY`; Principal override writes `FeeAudit TC_OVERRIDE`. Decisions (Principal own school / SuperAdmin with `schoolId`, `isPrincipal` guard): `POST /tc/:tcId/approve` `{ schoolId?, override? }` PENDING → ISSUED (the TC number is assigned only now; dues re-checked: `409 DUES_OPEN` for Classes 9–12 without override), `POST /tc/:tcId/reject` `{ schoolId?, reason }` PENDING → REJECTED, `POST /tc/:tcId/cancel` `{ schoolId?, reason }` ISSUED → CANCELLED (undo: the row and its number stay — never reused — and `leftSchoolAt` is cleared so the student is back on attendance/billing; prints stamped CANCELLED). Wrong state `409 NOT_PENDING` / `NOT_ISSUED`, other school's row `404 TC_NOT_FOUND`; each records `approvedBy/At`, `rejectedBy/At/rejectReason`, `cancelledBy/At/cancelReason`. An ISSUED TC sets the student's `leftSchoolAt`: they leave the class list and can no longer be marked present (from the TC day) or billed; marks and the final report card still work; their login stays. `GET /tc/:studentId` lists history; `GET /tc?status=` lists the school's queue.
+TC: `POST /tc/request` (Teacher/Principal, scoped) body `{ schoolId, studentId, academicYear?, reason, override? }`. Lifecycle: a **Teacher's** request becomes `PENDING` (no TC number; `tcNo` = `PENDING-<rowId>`) and waits for the principal → `201 { tc: PENDING, pending: true }`; a **Principal's / SuperAdmin's** request issues at once → `201 { tc: ISSUED }` with atomic `tcNo` (`TC26-000123`). One PENDING per student (unique partial index): a repeat request returns the waiting one (`200 { duplicate: true, pending: true }`), and a repeat when an ISSUED TC exists returns it (`duplicate: true`). Dues: the server sums ALL open dues across years (late fines brought up to date first). **RTE Act s.5(3): Classes 1–8 (class `grade <= 8`, from `User.sectionId → Section.classId → Class.grade`) are never blocked for dues** — the TC issues, the dues stay on the fee record and the row carries `rteDues: true` + `duesSnapshotPaise`. Classes 9–12 with dues and no Principal override (SCH-14, 2026-11-19: a student with **no known class** is treated as RTE-protected — not blocked — since nothing shows they are in Classes 9–12) = `409 { tc: BLOCKED, duesPaise }` (paper-trail row `BLOCKED-<rowId>`); a Teacher sending `override: true` while dues are open gets `403 OVERRIDE_PRINCIPAL_ONLY`; Principal override writes `FeeAudit TC_OVERRIDE`. Decisions (Principal own school / SuperAdmin with `schoolId`, `isPrincipal` guard): `POST /tc/:tcId/approve` `{ schoolId?, override? }` PENDING → ISSUED (the TC number is assigned only now; dues re-checked: `409 DUES_OPEN` for Classes 9–12 without override), `POST /tc/:tcId/reject` `{ schoolId?, reason }` PENDING → REJECTED, `POST /tc/:tcId/cancel` `{ schoolId?, reason }` ISSUED → CANCELLED (undo: the row and its number stay — never reused — and `leftSchoolAt` is cleared so the student is back on attendance/billing; prints stamped CANCELLED). Wrong state `409 NOT_PENDING` / `NOT_ISSUED`, other school's row `404 TC_NOT_FOUND`; each records `approvedBy/At`, `rejectedBy/At/rejectReason`, `cancelledBy/At/cancelReason`. An ISSUED TC sets the student's `leftSchoolAt`: they leave the class list and can no longer be marked present (from the TC day) or billed; marks and the final report card still work; their login stays. `GET /tc/:studentId` lists history; `GET /tc?status=` lists the school's queue.
 
 | Method | Route | Body / Query | Response `data` |
 |--------|-------|--------------|-----------------|
 | POST | `/school/import-students` | `{ schoolId, rows[] }` max 500 | `ImportResult` |
-| GET | `/school/students/:studentId/record?schoolId=` | query (Teacher/Principal of the school, scoped) | `StudentRecordResponse { studentId, name, admissionNo, record: StudentRecord, history[] }` — `404 NOT_YOUR_STUDENT` for another school |
+| GET | `/school/students/export?schoolId=` | Principal/SuperAdmin only | A `text/csv` download laid out for the UDISE+ census: every student still at the school (a TC takes them off), ordered by class, section, name — admission no, PEN, APAAR, name, gender, DOB (DD/MM/YYYY), class, section, father, mother, guardian, parent phone, category, nationality, admission date, class at admission, address. Blank = not entered; no Aadhaar |
+| GET | `/school/students/:studentId/record?schoolId=` | query (Teacher/Principal of the school, scoped) | `StudentRecordResponse { studentId, name, admissionNo, record: StudentRecord, years[], history[] }` (`years` = finished school years from the SCH-8 promotion, oldest first) — `404 NOT_YOUR_STUDENT` for another school |
 | PATCH | `/school/students/:studentId/record` | `{ schoolId?, ...StudentRecordInput }` — at least one field; only fields sent change, `''` clears (Principal+ only) | `StudentRecordUpdateResult { record, changes[] }` — same rules as the import (`400 INVALID_RECORD` with the reasons), `409 APAAR_IN_USE`; an edit may overwrite and writes one `StudentRecordAudit` `EDIT` row (field, old → new, actor) |
 | POST | `/tc/request` | `{ schoolId, studentId, academicYear?, reason, override? }` | `{ tc, duplicate?, pending?, blocked?, duesPaise?, rte?, advancePaidPaise? }` — `advancePaidPaise`: fees already paid for bills due after today (the principal decides a refund) |
 | GET | `/tc?schoolId=&status=` | query; `status` comma list, default `PENDING,ISSUED` (Teacher/Principal, scoped) | `{ items: (TcCertificate & { studentName, admissionNo })[] }` — newest first, max 100 |
@@ -610,6 +625,17 @@ TC: `POST /tc/request` (Teacher/Principal, scoped) body `{ schoolId, studentId, 
 | POST | `/tc/:tcId/reject` | `{ schoolId?, reason }` (Principal+) | `{ tc }` (REJECTED) |
 | POST | `/tc/:tcId/cancel` | `{ schoolId?, reason }` (Principal+) | `{ tc }` (CANCELLED; `leftSchoolAt` cleared) |
 | GET | `/tc/:studentId?schoolId=` | query | `{ certificates: TcCertificate[], print: { school, student: PrintStudentLine, attendance: {workingDays,present} } }` — printable TC / dues slip (`/print/tc/:studentId`); `student` carries the school record + `dateOfBirthInWords` (the report card's `print.student` too; the fee receipt's does not) |
+
+**Year-end promotion (SCH-8)** — Principal (own school) / SuperAdmin with `schoolId`. The whole school moves up one class in one transaction: every student on a class list (not left) goes to the next class, **same section name** (9th-A → 10th-A; a missing target section is created, copying the source's `medium`/`maxStrength`, no class teacher); students in the school's **highest class with a section** pass out (`leftSchoolAt` set, like a TC: off attendance and billing, history stays); students in `keepBack` stay where they are. Each student gets a `StudentYear` row for the finished year; `School.currentAcademicYear` becomes the next year; `User.class` follows the new class. Attendance, marks and fee records of the old year are untouched.
+
+| Method | Route | Body / Query | Response |
+|--------|-------|--------------|----------|
+| GET | `/promotion/preview?schoolId=&fromYear=` | `fromYear` defaults to the school's year | `PromotionPreview { schoolYear, fromYear, toYear, alreadyDone: PromotionRunSummary \| null, lastRun: PromotionRunSummary \| null, blockers: [{ code, message }], studentCount, sections: [{ sectionId, label, outcome: 'PROMOTE' \| 'PASS_OUT' \| 'UNKNOWN', target: { sectionId \| null, label, create } \| null, students: [{ _id, name, admissionNo }] }] }` — blockers: `MISSING_CLASS` (next class not set up), `UNKNOWN_CLASS` |
+| POST | `/promotion/run` | `{ schoolId?, fromYear?, keepBack?: studentId[], expectedStudents? }` | `201 { run: PromotionRunSummary, schoolYear }`; `409 ALREADY_PROMOTED` (undo first), `409 LATER_YEAR_PROMOTED`, `409 PLAN_CHANGED` (class lists changed since the preview: `expectedStudents` differs, or a student moved mid-run — nothing written), `400 NOT_ON_PLAN` / `NO_STUDENTS` / a blocker code, `400 BAD_ACADEMIC_YEAR` |
+| POST | `/promotion/:runId/undo` | `{ schoolId? }` | `{ undone, skipped, removedSections, schoolYear }` — puts students back from their `StudentYear` rows (a student moved again since is skipped), removes created sections nothing uses yet (no students, attendance or timetable), deletes the year rows, restores the school year. Only the latest run, within 30 days: `409 UNDO_TOO_LATE` / `ALREADY_UNDONE` / `LATER_YEAR_PROMOTED`, `404 RUN_NOT_FOUND` |
+| GET | `/school/students/:studentId/years?schoolId=` | Teacher/Principal of the school | `{ years: [{ academicYear, section, outcome: 'PROMOTED' \| 'DETAINED' \| 'PASSED_OUT', decidedAt }] }` |
+
+`PromotionRunSummary = { _id, fromYear, toYear, status: 'DONE' | 'UNDONE', counts: { promoted, detained, passedOut }, createdSections, runAt, undoUntil, canUndo, undoneAt }`. One live run per school and year (unique partial index); one `StudentYear` per student per year (unique).
 
 Parent logins on printed password slips (Principal own-school / SuperAdmin with `schoolId`; no email, no SMS). A family = the school's students (on a class list, not left) who share the parent phone from the import, so brothers and sisters in any section share one login. A phone on more than 4 children (an office number), or no phone, gives each child a login of its own. Login ID = the 10-digit phone, else `<schoolcode>-<admissionNo>` (lower-case letters and digits; `<schoolcode>-<phone>` or a `-2` suffix if taken). Password = 8 characters without look-alikes, stored hashed — **the response that sets it is the only readable copy**. Parent accounts: `accountType: 'Parent'`, `schoolId`, `loginSlipAt`, linked to each child by `ParentStudent`; in the demo school they are `isDemo` and wiped nightly. A new password ends all the parent's sessions (refresh tokens revoked). `POST /authenticate/login` accepts the slip ID as typed (`+91 98765 43210`, `098765-43210`, capitals) for slip accounts only.
 
@@ -691,10 +717,10 @@ Printable documents share two shapes: `school = { name, code, address, phone, em
 
 ## Demo school (public "Try the demo")
 
-Saraswati Vidya Mandir (Demo), school code `DEMO-SVM`, `isDemo: true`: 420 students in Classes 6–10, fees with advance payers and defaulters, 45 days of attendance, timetable, Term-1 marks and report cards, TCs. Rebuilt from scratch every night at 02:00 IST (and on first start). Demo accounts are excluded from SuperAdmin metrics, public stats, email campaigns, badges and activity tracking, and get `403 DEMO_READ_ONLY` on name/email/password/photo changes and on creating teachers or parents.
+Saraswati Vidya Mandir (Demo), school code `DEMO-SVM`, `isDemo: true`: 420 students in Classes 6–10, fees with advance payers and defaulters, 45 days of attendance, timetable, Term-1 marks and report cards, TCs. Rebuilt from scratch every night at 02:00 IST (and on start-up when it is missing or half-built). A failed rebuild is retried twice, 3 and 10 minutes later. Half-built = the school row exists but has no sections (the wipe died partway); a demo login then starts a rebuild and answers `503 DEMO_NOT_READY`. Demo accounts are excluded from SuperAdmin metrics, public stats, email campaigns, badges and activity tracking, and get `403 DEMO_READ_ONLY` on name/email/password/photo changes and on creating teachers or parents.
 
 | Method | Route | Body / Query | Response |
 |--------|-------|--------------|----------|
 | POST | `/demo/login` | `{ role: 'principal' \| 'teacher' \| 'parent' \| 'student' }` — public, 20/hour per IP (parent = a parent of a 9th-A child and a 7th-A sibling, with a slip login; student = a 9th-A student with weeks of practice history — practises from the existing question bank, never triggers AI generation) | Same shape as `/authenticate/login`: `{ success, tokens: { accessToken, refreshToken, expiresIn }, user }` (user.isDemo = true). `503 DEMO_NOT_READY` / `DEMO_REBUILDING` while it is being built |
-| GET | `/demo/status` | SuperAdmin | `{ ready, rebuilding, school: { name, builtAt } \| null }` |
+| GET | `/demo/status` | SuperAdmin | `{ ready, rebuilding, incomplete, lastFailure: { at, reason, error, attempt, retryAt \| null } \| null, school: { name, builtAt } \| null }` — `incomplete` = half-built; `lastFailure` is cleared by the next successful rebuild and is per server instance (lost on restart) |
 | POST | `/demo/rebuild` | SuperAdmin — wipes and rebuilds in the background | `202 { started, message }` |

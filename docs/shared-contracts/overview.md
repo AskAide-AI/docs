@@ -45,6 +45,8 @@ See `data-models.ts` for shared types including:
 - `ChallengeSummary`, `PublicChallenge`, `ChallengeAttemptResult`, `ChallengeClaimResult`, `ChallengeReview`, `MyChallenge`, `ChallengeGiftStatus` — challenge a friend
 - `ClassLinkSummary`, `MyClassLinks`, `ClassLinkPublic`, `ClassJoinResult`, `ClassReport`, `TeacherCertificate` — teacher class join links
 - `NotificationItem`, `NotificationList`, `NotificationReadResult` — in-app notifications
+- `TeacherQuizList` — the teacher's quiz list with each quiz's effective status and whole-list counts
+- `AcademicYear`, `Medium`, `StudentYear`, `PromotionPreview`, `PromotionRunSummary` — school year and medium, and year-end promotion
 
 ## Workflow
 

@@ -78,7 +78,7 @@ Common issues and solutions when working with the AskAideAI AI Service.
 ### Embedding provider chain fails
 **Symptoms:** All embedding providers return errors
 **Solutions:**
-1. Check `EMBEDDING_PROVIDERS` order (comma-separated, tried left-to-right)
+1. Check `EMBEDDING_PROVIDERS` order (comma-separated, tried left-to-right; default `ollama,google`)
 2. For `ollama`: verify `OLLAMA_BASE_URL` and model name
 3. For `google`/`openai`: check API keys
 4. Embeddings auto-pad/truncate to `QDRANT_VECTOR_SIZE`
@@ -86,7 +86,7 @@ Common issues and solutions when working with the AskAideAI AI Service.
 ### Vector dimension mismatch
 **Symptoms:** Qdrant rejects vectors with wrong dimensions
 **Solutions:**
-1. All embeddings auto-normalize to `QDRANT_VECTOR_SIZE` (default 1024)
+1. All embeddings auto-normalize to `QDRANT_VECTOR_SIZE` (default 384; set it to the size of your Qdrant collection)
 2. If changing dimensions, recreate the Qdrant collection
 
 ## Document Upload Issues

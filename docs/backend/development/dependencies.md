@@ -6,7 +6,7 @@ sidebar_position: 400
 
 # AskAide AI - Dependencies
 
-**Last Updated:** 2026-06-26
+**Last Updated:** 2026-12-06
 
 ---
 
@@ -22,6 +22,7 @@ sidebar_position: 400
 | **dotenv** | ^16.5.0 | Environment variable loading from .env |
 | **helmet** | ^8.1.0 | Security headers middleware |
 | **compression** | ^1.8.1 | Response compression (gzip) |
+| **cookie-parser** | ^1.4.7 | Parses request cookies into `req.cookies`, so the httpOnly `aa_at` access cookie and `aa_rt` refresh cookie can be read (see the authentication page) |
 
 ---
 
@@ -48,6 +49,7 @@ sidebar_position: 400
 |---------|---------|---------|
 | **winston** | ^3.19.0 | Structured logging |
 | **winston-daily-rotate-file** | ^5.0.0 | Log rotation by date |
+| **winston-loki** | ^6.1.4 | Ships logs to Loki when configured |
 
 ---
 
@@ -55,7 +57,8 @@ sidebar_position: 400
 
 | Package | Version | Purpose |
 |---------|---------|---------|
-| **@sendgrid/mail** | ^8.x | Email sending over the SendGrid HTTPS API (OTP, notifications, campaigns) — replaced `nodemailer`, because Render blocks outbound SMTP ports |
+| **@sendgrid/mail** | ^8.1.6 | Email sending over the SendGrid HTTPS API (OTP, email confirmation links, notifications, campaigns) — replaced `nodemailer`, because Render blocks outbound SMTP ports |
+| **web-push** | ^3.6.7 | Phone push notifications (web push). Off until the three VAPID settings are set |
 
 ---
 
@@ -95,6 +98,7 @@ sidebar_position: 400
 | Package | Version | Purpose |
 |---------|---------|---------|
 | **otp-generator** | ^4.0.1 | Generate random OTP codes |
+| **ioredis** | ^5.11.1 | Redis client for the shared cache (AI insights, leaderboards, daily limits). Used only when `REDIS_URL` is set; otherwise an in-process LRU cache is used and the package is not connected |
 | **jsdom** | ^26.1.0 | DOM parsing for HTML processing |
 | **node-cron** | ^4.2.0 | Scheduled job execution |
 | **express-list-endpoints** | ^7.1.1 | List all registered routes |
@@ -110,8 +114,7 @@ sidebar_position: 400
 | **eslint** | ^9.39.2 | Linting |
 | **@eslint/js** | ^9.39.2 | ESLint JS config |
 | **globals** | ^17.0.0 | ESLint global variables |
-| **prisma** | ^6.4.1 | Database toolkit (installed but not primary) |
-| **@prisma/client** | ^6.4.1 | Prisma client (installed but not primary) |
+| **prisma** | ^6.4.1 | Database toolkit (installed but unused: there is no Prisma schema) |
 
 ---
 
@@ -121,7 +124,7 @@ sidebar_position: 400
 Industry-standard Node.js framework with robust middleware ecosystem, extensive documentation, and large community support.
 
 ### Why Mongoose over Prisma?
-Project uses Mongoose as the primary ODM. Prisma is installed but not actively used. Consider consolidating to one ORM to reduce bundle size.
+Project uses Mongoose as the only ODM. The `prisma` dev dependency is installed but unused: there is no Prisma schema, so do not add Prisma code.
 
 ### Why bcrypt?
 Secure password hashing with configurable salt rounds. Industry standard for password storage.
@@ -160,7 +163,7 @@ npm update
 ### Major Updates
 1. Check changelog for breaking changes
 2. Update in development first
-3. Run tests (when implemented)
+3. Run tests (`npm test`; CI runs them on every push)
 4. Test critical flows manually
 5. Deploy to staging before production
 
@@ -172,12 +175,11 @@ npm update
 
 | Package | Reason |
 |---------|--------|
-| `@prisma/client` | Not used (Mongoose is primary) |
-| `prisma` | Not used (Mongoose is primary) |
+| `prisma` | Not used (Mongoose is the only ODM) |
 
 ```bash
 # To remove
-npm uninstall @prisma/client prisma
+npm uninstall prisma
 ```
 
 ---

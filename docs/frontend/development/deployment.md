@@ -7,7 +7,7 @@ sidebar_position: 230
 # Deployment Guide
 
 > How to build and deploy the AskAideAI frontend application.
-> Last Updated: April 17, 2026
+> Last Updated: December 6, 2026
 
 ---
 
@@ -36,81 +36,77 @@ dist/
 ├── try/index.html               # Prerendered: /try/
 ├── blog/<slug>/index.html       # Prerendered: each blog post
 ├── class/.../index.html         # Prerendered: class hubs, subjects, chapters
+├── cbse-previous-year-question-papers/.../index.html  # Prerendered: previous-year paper pages
+├── papers/*.pdf                 # 198 hosted CBSE papers and marking schemes (about 250 MB)
+├── chapter-content/*.json       # One file of questions per chapter (sharded at build time)
 ├── fonts/*.woff2                # Self-hosted fonts (preloaded by index.html)
 ├── favicon.ico, favicon.svg, apple-touch-icon.png, icons/
 ├── sw.js                        # PWA service worker (also loads push-sw.js for phone alerts)
 └── sitemap.xml / robots.txt / _redirects
 ```
 
-> **Prerendering:** `vite-prerender-plugin` runs after the JS build and outputs real HTML for each public route: 502 routes (24 static and blog pages plus 478 class, subject and chapter pages). Googlebot and other crawlers receive fully rendered HTML on first byte without needing to execute JavaScript.
+> **Build steps:** `npm run build` runs `npm run sitemap` (writes `public/sitemap.xml` and `public/_redirects`), then `scripts/shard-chapter-content.mjs` (splits the chapter snapshot into one JSON file per chapter), then `vite build`.
+
+> **Prerendering:** `vite-prerender-plugin` runs after the JS build and outputs real HTML for each public route: 650 routes (24 static and blog pages, 603 class, subject and chapter pages, and 23 previous-year paper pages). Googlebot and other crawlers receive fully rendered HTML on first byte without needing to execute JavaScript.
 
 ---
 
 ## Environment Variables
+
+Only `VITE_*` values reach the browser bundle. Set them in the build environment, not in committed files.
+
+| Variable | Needed | Purpose |
+|----------|--------|---------|
+| `VITE_API_URL` | Required | Backend base URL, for example `http://localhost:4000/api/v1` in development |
+| `VITE_SITE_URL` | Required | Public site address, used for canonical URLs, the sitemap and structured data |
+| `VITE_CONTACT_EMAIL` | Required | Contact address shown on public pages and in structured data |
+| `VITE_GOOGLE_CLIENT_ID` | Optional locally, required for the production deploy | Without it the Google sign-in button silently disappears |
+| `VITE_CLARITY_PROJECT_ID` | Optional | Turns on Microsoft Clarity session analytics |
+| `VITE_AUTH_COOKIES` | Optional (default off) | `true` keeps sign-in tokens in the backend's httpOnly cookies. Turn it on only once the API is served from the app's own site |
+| `VITE_BUDDY_ENABLED` | Optional | `false` turns the Pixel Buddy mascot off everywhere |
 
 ### Development (.env or .env.local)
 ```env
 VITE_API_URL=http://localhost:4000/api/v1
 ```
 
-### Production
-```env
-VITE_API_URL=https://backend-6752.onrender.com/api/v1
-```
-
-> **Where this URL comes from:** `backend-6752.onrender.com` is the fallback in `vite.config.ts` (`VITE_API_URL || 'https://backend-6752.onrender.com/api/v1'`). Confirm the live production URL with the team before relying on it — a deployment can override it via env.
-
-> **Note:** Set environment variables in your deployment platform's settings, not in committed files.
+> **Fallbacks:** the PWA API-cache pattern in `vite.config.ts` and the chapter-content script fall back to the production backend when `VITE_API_URL` is unset, but the app's own API client has no fallback: calls would go to the page's own address and fail. Always set `VITE_API_URL`.
 
 > **Phone alerts:** the frontend needs no extra setting for them. It asks the backend for the push key (`GET /notifications/push/key`), so alerts work once the backend has its web push settings. They work only on the production build served over HTTPS, because the service worker is off in `npm run dev`.
 
 ---
 
-## Deployment Platforms
+## Hosting: Cloudflare Pages
 
-### Vercel (Recommended for Vite)
+Production is served from **Cloudflare Pages** (since 2026-12-02; it ran on Render before, until the hosted previous-year PDFs used up Render's bandwidth quota). Pages has no bandwidth limit, and the generated `public/_redirects` works there. The Pages project is a **Direct Upload** project: Cloudflare does not watch git, so the GitHub Actions workflow below is what puts a build live.
 
-1. **Connect Repository**
-   - Go to [vercel.com](https://vercel.com)
-   - Import your GitHub repository
-   - Vercel auto-detects Vite
+### The deploy workflow (`.github/workflows/deploy.yml`)
 
-2. **Configure Build Settings**
-   - Framework: Vite
-   - Build Command: `npm run build`
-   - Output Directory: `dist`
+It runs:
+- on every push to `main`,
+- when the weekly **Refresh chapter content** workflow finishes successfully (a push made with the workflow token never starts other workflows, so the deploy waits for it explicitly),
+- on demand from the Actions tab (**Deploy** → **Run workflow**).
 
-3. **Add Environment Variables**
-   - Go to Project Settings → Environment Variables
-   - Add `VITE_API_URL`
+Steps, in order:
+1. Check out `main` and set up Node 22.
+2. **Check build env**: stop with an error if `VITE_API_URL`, `VITE_GOOGLE_CLIENT_ID` or `VITE_SITE_URL` (or the two Cloudflare settings) is missing.
+3. `npm ci`, then **`npm test`**. A failing test stops the deploy.
+4. `npm run build`.
+5. Upload `dist/` to the Pages project with `wrangler pages deploy`.
 
-4. **Deploy**
-   - Push to main branch → auto-deploys
-   - Other branches → preview deployments
+A red **Deploy** run means the site stayed on the last good build. Runs are serialised (one at a time; a newer push cancels an older run in progress).
 
-### Netlify
+**Where the settings live:** the `VITE_*` build values and the Cloudflare account id are GitHub repository *variables* (they end up in the public bundle anyway); the one secret is the Cloudflare API token with Pages edit permission. Change a build value in the repository's Actions variables, not in `.env.local`.
 
-1. **Connect Repository**
-   - Go to [netlify.com](https://netlify.com)
-   - Import from Git
+**Manual deploy** (when Actions is unavailable): build locally with the production variables set, then upload `dist/`:
+```bash
+npm run build
+npx wrangler pages deploy dist --project-name askaide --branch main
+```
 
-2. **Build Settings**
-   - Build command: `npm run build`
-   - Publish directory: `dist`
+### Other static hosts
 
-3. **Environment Variables**
-   - Site Settings → Environment Variables
-   - Add `VITE_API_URL`
-
-### Render
-
-1. **Create Static Site**
-   - Connect GitHub repository
-   - Build Command: `npm run build`
-   - Publish Directory: `dist`
-
-2. **Environment Variables**
-   - Add via Render dashboard
+Any static host works: the output is plain files. Build with `npm run build`, publish `dist/`, set the `VITE_*` values in that host's settings, and add the single-page-app fallback described below. A host that ignores `_redirects` (Render did) will not 301 slash-less URLs, which is why `index.html` also redirects them in the browser.
 
 ---
 
@@ -138,7 +134,15 @@ npm run build
 
 ## CI/CD
 
-The frontend repo has **no GitHub Actions workflow** — there is no `.github/workflows/` directory. Deployment is manual or platform-driven: if the repo is connected to Vercel or Netlify, pushing to `main` triggers their auto-deploy with the build settings configured in that platform's dashboard. There is no pre-merge CI; run `npm run lint` and `npm test` locally before pushing.
+Two GitHub Actions workflows besides the deploy:
+
+| Workflow | When | What it does |
+|----------|------|--------------|
+| `ci.yml` (CI) | Every push and pull request to `main`, and Mondays 09:00 IST | `npm ci`, lint, `npm test`, `npm run build`. A placeholder `VITE_GOOGLE_CLIENT_ID` is written because a login test clicks the Google button |
+| `refresh-chapter-content.yml` | Mondays 09:30 IST, and on demand | Pulls each chapter's questions from the live backend (`npm run content`), regenerates the sitemap and, only if a chapter's question count changed, commits the snapshot to `main`. The deploy workflow then publishes it |
+| `deploy.yml` (Deploy) | See above | Test, build, upload to Cloudflare Pages |
+
+Because the weekly job commits to `main`, run `git pull --rebase` before pushing local work. There are no pre-commit hooks; run `npm run lint` and `npm test` before pushing, and treat a red CI run on `main` as something to fix.
 
 ---
 
@@ -159,7 +163,7 @@ The frontend repo has **no GitHub Actions workflow** — there is no `.github/wo
 
 For single-page apps, configure your server to redirect all routes to `index.html`:
 
-### Vercel (`vercel.json`)
+### Vercel (`vercel.json`), if you host there
 ```json
 {
   "rewrites": [
@@ -168,7 +172,7 @@ For single-page apps, configure your server to redirect all routes to `index.htm
 }
 ```
 
-### Netlify (`netlify.toml` or `_redirects`)
+### Netlify or Cloudflare Pages (`_redirects`)
 ```toml
 [[redirects]]
   from = "/*"
@@ -186,19 +190,14 @@ Don't edit it by hand. `index.html` also redirects slash-less public URLs in the
 
 ## Rollback Procedure
 
-### Vercel
-1. Go to Deployments tab
-2. Find previous working deployment
-3. Click "..." → "Promote to Production"
+### Cloudflare Pages
+1. Open the Pages project's **Deployments** tab.
+2. Find the previous good deployment and roll production back to it.
+3. Then fix `main` and let the next push deploy again (a rollback does not stop the next push from replacing it).
 
-### Netlify
-1. Go to Deploys
-2. Find previous deployment
-3. Click "Publish deploy"
-
-### Manual
+### Through git
 ```bash
-# Revert to previous commit
+# Revert to previous commit; the push starts a new deploy
 git revert HEAD
 git push origin main
 ```
@@ -224,27 +223,15 @@ Sentry.init({
 });
 ```
 
-### Analytics (Optional)
-```jsx
-// For Vercel Analytics
-import { Analytics } from '@vercel/analytics/react';
-
-function App() {
-  return (
-    <>
-      <Routes>...</Routes>
-      <Analytics />
-    </>
-  );
-}
-```
+### Analytics
+The app uses Microsoft Clarity for session analytics when `VITE_CLARITY_PROJECT_ID` is set. Sessions are tied to the account id only (never a name or email), and the app sends named events for funnel steps and for failures (`fail_<area>_<kind>`). Nothing else is needed at deploy time.
 
 ---
 
 ## Troubleshooting
 
 ### Build Fails
-- Check Node.js version matches local (20.x)
+- Check the Node.js version matches CI (22)
 - Verify all dependencies are in package.json
 - Check environment variables are set
 - Review build logs for specific errors

@@ -7,13 +7,13 @@ sidebar_position: 210
 # Testing Documentation
 
 > Testing strategy and how to run tests for the AskAideAI frontend.
-> Last Updated: October 10, 2026
+> Last Updated: December 6, 2026
 
 ---
 
 ## Current Status
 
-Vitest and React Testing Library are set up, and the frontend has **52 test files**, all in `src/__tests__/` (no co-located tests). Coverage is still thin: the files guard specific flows and past bugs rather than whole areas. There is no coverage report, no end-to-end suite, and no CI, so tests only run when someone runs them.
+Vitest and React Testing Library are set up, and the frontend has **129 test files with 1,460 tests** (6 December 2026), all in `src/__tests__/` (no co-located tests). The files guard specific flows and past bugs rather than whole areas. There is no coverage report and no end-to-end suite. Tests run in GitHub Actions: the CI workflow runs lint, tests and the build on every push and pull request to `main` and on Mondays, and the deploy workflow runs the tests again before it uploads a build (a failing test stops the deploy). Some tests also guard the project's lint rules and design tokens (see below).
 
 ---
 
@@ -72,7 +72,7 @@ npx vitest run src/__tests__/navigation-role-model.test.jsx
 npx vitest run -t "should pass a smoke test"
 ```
 
-There is no `test:coverage` or `test:e2e` script.
+There is no `test:coverage` or `test:e2e` script. `npm run smoke:theme` is a separate script that walks every theme on the public pages and the theme toggle (it needs a local production build served with `npx vite preview`, or a deployed site).
 
 ---
 
@@ -103,6 +103,17 @@ There is no `test:coverage` or `test:e2e` script.
 | `teacher-ai-clarification.test.jsx` | Teacher AI generator clarification round-trip |
 | `token-refresh.test.js` | One refresh per tab and across tabs; `authorizedFetch` refresh-and-retry |
 | `try-choice.test.js` | Chapter remembered from `/try`: used once, expires after a day |
+| `same-answer.test.js`, `fill-in-blank-input.test.jsx` | Fill-in-the-blank marking ignores case, spaces and subscript digits; multiple choice stays exact |
+| `question-practice-checkpoint.test.jsx`, `current-question-answer-panel.test.jsx`, `session-weak-topics.test.js` | The 10-answer pause, the wrong-answer panel that waits for Next, weak topics on the results |
+| `question-polling-stage.test.jsx` | The generation progress line follows the server's stage |
+| `study-profile-controls.test.jsx`, `student-shell-controls.test.jsx` | Study results dialog, survey timing, dashboard controls, tour |
+| `pyq-pages.test.jsx`, `pyq-return-card.test.jsx`, `quick-check.test.js`, `pdf-stamp.test.js` | Previous-year paper pages, the "Done with the paper?" card rules, the no-login quick check, the AskAide stamp in hosted PDFs |
+| `school-promotion.test.jsx`, `school-academic-year.test.jsx`, `school-class-teachers.test.jsx`, `school-absence-alerts.test.jsx`, `school-setup-principal.test.jsx` | Year-end promotion, school year and medium, class teachers, absence messages, Principal setup |
+| `email-verify.test.jsx`, `keep-signed-in.test.jsx`, `auth-cookie-mode.test.js` | Confirm-your-email page and banner, Keep me signed in, cookie mode |
+| `feedback-form.test.jsx`, `floating-feedback.test.jsx`, `feedback-inbox.test.jsx` | Feedback form, Help pill, admin inbox with delete |
+| `clarity-tracking.test.js` | Clarity events and failure names carry no personal data and are capped |
+| `theme-registry.test.js`, `theme-context.test.jsx`, `ui-tokens.test.js`, `ui-components.test.jsx` | Every theme has every token with enough contrast; the toggle order; shared components |
+| `colour-rules.test.js`, `page-surface-rule.test.js`, `min-text-size-rule.test.js`, `size-floor.test.js` | The lint rules for hard-coded colours, page backgrounds and text under 12 px (the count of small-text places may only go down) |
 
 ---
 

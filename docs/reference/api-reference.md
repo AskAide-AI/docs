@@ -99,7 +99,8 @@ Errors use `{ "success": false, "message": "...", "code": "ERROR_CODE" }` (see [
 ### JWT Token
 
 - Obtained via `POST /authenticate/login`, `POST /authenticate/signup` or `POST /authenticate/google`
-- Accepted via Cookie (`token=<jwt>`), Header (`Authorization: Bearer <jwt>`), or Body (`{ token }`)
+- Accepted via Header (`Authorization: Bearer <jwt>`), else the httpOnly `aa_at` cookie, or Body (`{ token }`)
+- **Cookies:** login, Google sign-in, signup, demo login and `/authenticate/refresh` also set httpOnly cookies `aa_at` (access token, path `/`) and `aa_rt` (refresh token, only sent to `/api/v1/authenticate`); `/authenticate/logout` clears them. The JSON body still carries `tokens`. `/refresh` and `/logout` read `refreshToken` from the body first, else the `aa_rt` cookie (`400 MISSING_REFRESH_TOKEN` if neither). A `POST`, `PUT`, `PATCH` or `DELETE` that carries an auth cookie and no `Authorization` header must come from an allowed `Origin` or `Referer`, otherwise it fails with `403 CSRF_ORIGIN`
 - **accessToken** expires after 2 hours; **refreshToken** expires after 30 days (`REFRESH_TOKEN_EXPIRY`, default `30d`). Each user keeps at most 10 active refresh tokens (`MAX_REFRESH_TOKENS`); the oldest is dropped when an 11th is issued (multi-device support)
 - Refresh tokens are **single-use**: `POST /authenticate/refresh` claims the old token atomically and returns a new pair, so a second refresh with the same token fails with `401`
 - Admin-protected endpoints require `accountType: "SuperAdmin"`
@@ -169,7 +170,7 @@ Login with username (or email) and password.
 
 #### POST `/signup`
 
-Register a new user. The new account is signed in straight away (tokens are returned).
+Register a new user. The new account is signed in straight away (tokens are returned). `user.emailVerified` is `false` and a confirmation link is emailed; nothing is blocked while it is unconfirmed (the app shows a banner), and a mail failure never fails signup.
 
 **Rate limit:** 10 per hour.
 
@@ -271,7 +272,7 @@ Sign in, or sign up, with a Google ID token. The Backend verifies the token with
 
 #### POST `/refresh`
 
-Exchange a refresh token for a new access + refresh token pair. Refresh tokens are **single-use**: the old token is claimed and revoked in one atomic step, so if two requests send the same token at the same moment only one gets new tokens.
+Exchange a refresh token (from the body, else the `aa_rt` cookie) for a new access + refresh token pair. Refresh tokens are **single-use**: the old token is claimed and revoked in one atomic step, so if two requests send the same token at the same moment only one gets new tokens.
 
 **Request:**
 ```json
@@ -423,6 +424,31 @@ Verify email with OTP sent during signup.
 ```
 
 **Errors:** 400 (invalid OTP), 404 (user not found)
+
+---
+
+#### POST `/verify-email-link`
+
+Confirm an email address from the link in the signup email (the app page `/verify-email/:token`). Public, rate limited. The token is single use and valid for 7 days.
+
+**Request:**
+```json
+{
+  "token": "<64 hex characters from the email link>"
+}
+```
+
+**Response (200):** `{ "verified": true }`
+
+**Errors:** 400 `VERIFY_LINK_INVALID` (expired or already used)
+
+---
+
+#### POST `/resend-verification`
+
+Email a new confirmation link to the signed-in user. Requires auth; 3 per hour.
+
+**Response (200):** `{ "sent": true }`, or `{ "alreadyVerified": true }` when `user.emailVerified` is not `false`.
 
 ---
 
@@ -975,6 +1001,8 @@ Smart batch fetch — returns questions **not yet answered** in the given sessio
 }
 ```
 
+When the bank has too few questions and new ones are being written, the response has `data: []`, `status: "generating"` and a `stage` (`starting`, `writing` or `saving`) so the app can show what is happening; poll again. A generation job that stops reporting progress for about 90 seconds is treated as dead and restarted.
+
 ---
 
 #### GET `/questions/public-preview/class/:classSlug/subject/:subjectSlug/chapter/:chapterSlug`
@@ -1154,11 +1182,19 @@ Delete a session and its answers.
 
 #### GET `/sessions/user/:userId`
 
-Get all sessions for a user.
+Get a user's sessions, newest first, paginated (`pagination` sits next to `data`).
 
 **Params:** `userId`
 
-**Query:** `?status=in-progress&limit=20&sort=-createdAt`
+**Query:** `?page=1&limit=20&period=week&answered=1`
+
+| Param | Notes |
+|-------|-------|
+| `page`, `limit` | Defaults 1 and 20 |
+| `period` | Optional: `today`, `week` (the last 7 days including today) or `month` (the last 30). Days are IST calendar days |
+| `answered` | `1` drops sessions with no answered questions |
+
+`pagination.totalItems` counts the same filtered rows, so the count and the list agree.
 
 **Response (200):**
 ```json
@@ -1485,11 +1521,13 @@ AI-generated insights on one chapter. The Backend calls the AI Service `GET /v1/
 
 **Params:** `chapterId`
 
+**Caching and limits:** the insight is cached until the student's progress in that chapter changes (at most one day); the `X-Insight-Cache` response header is `hit`, `miss` or `stale`. Each user has a daily limit of fresh insights (shared between chapter and subject insights). Past it, the last insight is returned again (`stale`), or `429` with `code: "AI_DAILY_LIMIT"` when there is none. Limits reset at midnight IST.
+
 ---
 
 #### GET `/topic-progress/ai-insights/subject/:subjectId`
 
-AI-generated insights on a whole subject, through the AI Service `GET /v1/ai-insights/subject`. Same envelope as the chapter insights.
+AI-generated insights on a whole subject, through the AI Service `GET /v1/ai-insights/subject`. Same envelope as the chapter insights; cached and limited the same way.
 
 **Params:** `subjectId`
 
@@ -1535,7 +1573,9 @@ AI insights on a teacher's class for one subject. The Backend calls the AI Servi
 
 **Query:** `?subjectId=64f3...` (required)
 
-**Errors:** 400 (missing `subjectId`)
+The insight is cached for 3 hours per teacher and subject, and each teacher has a daily limit of fresh insights (`429` with `code: "AI_DAILY_LIMIT"` past it).
+
+**Errors:** 400 (missing `subjectId`), 429 (`AI_DAILY_LIMIT`)
 
 ---
 
@@ -1681,7 +1721,7 @@ Before completion the questions carry no answers. Once completed, `questions` al
 
 #### POST `/daily-challenge/:userId/complete`
 
-Mark today's challenge as completed. `score` is the number of answers sent with `isCorrect: true`. Completing an already completed challenge returns the saved result unchanged.
+Mark today's challenge as completed. The server scores the answers against the challenge's own questions: an `isCorrect` sent by the client is ignored, and only one answer per question counts. `score` is the number of correct answers. Completing an already completed challenge returns the saved result unchanged.
 
 **Params:** `userId`
 
@@ -1702,7 +1742,7 @@ Mark today's challenge as completed. `score` is the number of answers sent with 
 
 **Response (200):** `message` is "Daily challenge completed!" and `data` has the same shape as `GET /daily-challenge/:userId`, with `completed: true`, `score`, `completedAt`, `answers` and the full questions.
 
-**Errors:** 400 (`success: false`, "Answers array is required") when `answers` is not an array; 403 (`NOT_YOUR_DATA`). The call fails with 500 if today's challenge was never fetched.
+**Errors:** 400 (`success: false`, "Answers array is required") when `answers` is not an array, or `NO_VALID_ANSWERS`; 403 (`NOT_YOUR_DATA`); 404 (`NO_DAILY_CHALLENGE`) if today's challenge was never fetched.
 
 ---
 
@@ -2016,8 +2056,8 @@ Find bank questions to add to a quiz.
 
 | Param | Required | Notes |
 |-------|----------|-------|
-| `chapterIds` | Yes | Comma-separated chapter IDs |
 | `classId`, `subjectId` | Yes | The teacher must be linked to this class and subject |
+| `chapterIds` | No | Comma-separated chapter IDs. Leave it out to search every chapter of the subject |
 | `questionType` | No | `mcq` or `fillblanks` |
 | `difficulty` | No | `Easy`, `Medium` or `Hard` |
 | `search` | No | Text to find in the question |
@@ -2107,12 +2147,15 @@ Creates a draft quiz with no questions.
 
 **Query:** `?status=published&subjectId=...&classId=...&page=1&limit=10`
 
+Each quiz row carries `effectiveStatus`: the stored `status`, except that a published quiz whose deadline has passed reads `closed` (nothing is stored). The `status` filter works on the effective status, and `counts` covers the whole list (it ignores the status filter and the page).
+
 **Response (200):**
 ```json
 {
   "success": true,
   "data": {
-    "quizzes": [ "...quiz documents, newest first, with classId, subjectId and chapterIds populated ({ _id, name })..." ],
+    "quizzes": [ "...quiz documents, newest first, each with effectiveStatus, and classId, subjectId and chapterIds populated ({ _id, name })..." ],
+    "counts": { "total": 4, "draft": 1, "published": 2, "closed": 1 },
     "pagination": { "page": 1, "limit": 10, "total": 4, "pages": 1 }
   }
 }
@@ -2666,7 +2709,7 @@ On the `/teacher` routes, a principal's school comes from their account. A princ
 
 #### GET `/teacher-dashboard/:teacherId/my-assignments`
 
-The teacher's subjects, classes and sections with student counts.
+The teacher's subjects, classes and sections with student counts. `?includeLinks=1` also lists the classes of the teacher's active class join links (with 0 students until someone joins), which is how a self-signed-up teacher with no school assignment reaches the paper generator.
 
 **Response (200):**
 ```json
@@ -3588,6 +3631,8 @@ Base: `/api/v1/school/` and `/api/v1/sections/`
 
 **Query:** `?page=1&limit=20` (`limit` max 100)
 
+A SuperAdmin sees every school; anyone else sees only their own school (an empty list when none is linked).
+
 **Response (200):**
 ```json
 {
@@ -3606,21 +3651,24 @@ Base: `/api/v1/school/` and `/api/v1/sections/`
 
 **Params:** `id`
 
-**Response (200):** `message` "School fetched successfully", `data` is the school (same fields as above).
+**Response (200):** `message` "School fetched successfully", `data` is the school (same fields as above, plus `currentAcademicYear` and `mediums` once set).
 
-**Errors:** 404 (`SCHOOL_NOT_FOUND`)
+A SuperAdmin may read any school; everyone else only their own.
+
+**Errors:** 404 (`SCHOOL_NOT_FOUND`: no such school, or not yours)
 
 ---
 
 #### PUT `/school/:id` — Update School
 
-Only the name and code can be changed, and both are required.
+`schoolName` and `schoolCode` are required. The letterhead fields `schoolAddress`, `schoolBoard`, `schoolPhone`, `schoolEmail` and `schoolWebsite` are optional: only the ones sent change, and address and board cannot be blanked.
 
 **Request:**
 ```json
 {
   "schoolName": "Springfield Academy",
-  "schoolCode": "SPR002"
+  "schoolCode": "SPR002",
+  "schoolAddress": "123 Main Street"
 }
 ```
 
@@ -3629,6 +3677,28 @@ Only the name and code can be changed, and both are required.
 **Errors:** 400 (`MISSING_FIELDS`), 403 (`NOT_YOUR_SCHOOL`: a principal editing another school; `NO_SCHOOL`), 404 (`SCHOOL_NOT_FOUND`), 409 (`DUPLICATE_CODE`)
 
 There is no endpoint to delete a school.
+
+---
+
+#### PATCH `/school/:id/academic` — Set Academic Year and Medium
+
+Set the year the School Ops screens open on, and the medium(s) of instruction. Principal (own school) or SuperAdmin.
+
+**Request:**
+```json
+{
+  "currentAcademicYear": "2026-27",
+  "mediums": ["English", "Hindi"]
+}
+```
+
+Both fields are optional but at least one is required. `currentAcademicYear: null` goes back to the calendar default (the year changes on 1 April, IST). `mediums` come from the UDISE+ list (English, Hindi, Assamese, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu, Urdu, Sanskrit, Other and more).
+
+Every School Ops `academicYear` (fee structures, invoices, exam plans, timetable versions, transfer certificates and the `?academicYear=` list filters) is two consecutive years. `2026-27`, `2026–27`, `2026/27` and `2026-2027` are all accepted and stored as `2026-27`; anything else is rejected.
+
+**Response (200):** the updated school.
+
+**Errors:** 400 (`BAD_ACADEMIC_YEAR`, `BAD_MEDIUM`, `MISSING_FIELDS`), 403 (`NOT_YOUR_SCHOOL`), 404 (`SCHOOL_NOT_FOUND`)
 
 ---
 
@@ -3720,16 +3790,18 @@ Same as above, for one class.
 
 #### PUT `/sections/:sectionId` — Update Section
 
-**Request:** `name` and/or `isActive`.
+**Request:** any of `name`, `isActive`, `medium` and `classTeacherId`.
 ```json
-{ "name": "D", "isActive": true }
+{ "name": "D", "isActive": true, "medium": "English", "classTeacherId": "64t1a2b3c4d5e6f7a8b9c0d1" }
 ```
 
-A new name also updates `displayName`.
+A new name also updates `displayName`. `medium` is one of the UDISE+ mediums or `null` (not set). `classTeacherId` must be a Teacher or Principal of the same school, or `null` to clear it.
+
+**Who writes a section's attendance and marks:** the Principal and the section's class teacher always can. Once a class teacher is set, only they (or the Principal) mark the day's attendance. Period attendance is also open to teachers in the section's published timetable and to that day's substitute. Marks for a subject are also open to the teacher timetabled for that subject in the section. A section with no class teacher and nothing timetabled stays open to every teacher of the school. Anyone else gets `403` with `code: "NOT_SECTION_TEACHER"` and a message naming who can.
 
 **Response (200):** `message` "Section updated successfully", `data` is the updated section.
 
-**Errors:** 403 (`NO_SCHOOL`), 404 (`SECTION_NOT_FOUND`: no such section, or, for a principal, a section in another school), 409 (`DUPLICATE_SECTION`)
+**Errors:** 400 (`BAD_MEDIUM`, `NOT_A_SCHOOL_TEACHER`), 403 (`NO_SCHOOL`), 404 (`SECTION_NOT_FOUND`: no such section, or, for a principal, a section in another school), 409 (`DUPLICATE_SECTION`)
 
 ---
 
@@ -3748,6 +3820,8 @@ Soft delete: sets `isActive` to `false`.
 Base: `/api/v1/ai-assistant/`
 
 **Auth:** Teacher/Admin role required.
+
+**Daily limit:** `POST /`, `POST /continue` and `POST /stream` count against a per-teacher daily limit (SuperAdmin is exempt). Responses carry `X-Daily-Limit` and `X-Daily-Remaining` headers; past the limit the call fails with `429` and `{ "success": false, "code": "AI_DAILY_LIMIT", "message": "..." }`. Daily limits reset at midnight IST. Counters live in Redis when the Backend has one configured, otherwise in process memory (per instance).
 
 ---
 
@@ -3863,7 +3937,7 @@ Base: `/api/v1/` (routes mounted at `/feedback`, `/logs` and `/stats`; the leade
 
 Submit feedback from the public `/feedback` page or from inside the app. No sign-in needed; when a valid token is sent, the message is linked to that account.
 
-**Rate limit:** 5 per hour.
+**Rate limit:** 10 per hour per signed-in user, 5 per hour per IP address for guests (a whole class on one school network shares an IP).
 
 **Request:**
 ```json
@@ -3872,11 +3946,20 @@ Submit feedback from the public `/feedback` page or from inside the app. No sign
   "email": "user@example.com",
   "feedback": "The quiz timer resets on page reload",
   "source": "in_app",
-  "context": { "path": "/quizzes", "questionId": "", "sessionId": "" }
+  "category": "app_problem",
+  "context": {
+    "path": "/quizzes",
+    "questionId": "",
+    "sessionId": "",
+    "version": "",
+    "device": "Android Chrome 126, 390x844",
+    "error": ""
+  },
+  "replyNumber": "9876543210"
 }
 ```
 
-`name` and `feedback` are required. `source` is `public_link` (default), `in_app` or `question_report`; `context` is optional. The form also has a hidden `website` field: a request that fills it in is answered with success but not saved.
+`name` and `feedback` are required. `source` is `public_link` (default), `in_app` or `question_report`. `category` is optional: `wrong_question`, `app_problem`, `hard_to_understand` or `idea`. `context` is optional; every value is a short string, `device` is a summary rather than a raw user agent, and `error` is a message only, never a stack trace. `replyNumber` is an optional 10-digit mobile number so the team can reply; it is stored for Teacher and Principal accounts only and ignored for others (`400 INVALID_PHONE` if it is malformed). The form also has a hidden `website` field: a request that fills it in is answered with success but not saved.
 
 **Response (200):**
 ```json
@@ -3896,7 +3979,7 @@ The feedback inbox, newest first.
 
 **Auth:** SuperAdmin.
 
-**Query:** `?status=new&source=in_app&page=1&limit=20` (`status` and `source` accept `all`; `limit` max 100)
+**Query:** `?status=new&source=in_app&category=idea&page=1&limit=20` (`status`, `source` and `category` accept `all`; `limit` max 100)
 
 **Response (200):**
 ```json
@@ -3912,7 +3995,8 @@ The feedback inbox, newest first.
         "message": "The quiz timer resets on page reload",
         "source": "in_app",
         "status": "new",
-        "context": { "path": "/quizzes", "questionId": "", "sessionId": "" },
+        "category": "app_problem",
+        "context": { "path": "/quizzes", "questionId": "", "sessionId": "", "version": "", "device": "Android Chrome 126, 390x844", "error": "" },
         "userId": { "_id": "...", "email": "user@example.com", "accountType": "Student" },
         "createdAt": "2026-10-10T09:00:00.000Z"
       }
@@ -3941,6 +4025,16 @@ Triage one message.
 **Response (200):** `message` "Feedback updated", `data` is the updated message.
 
 **Errors:** 400 (`Invalid feedback id`, `Invalid status`), 404 (not found)
+
+---
+
+#### DELETE `/feedback/admin/:id`
+
+Permanently delete one message.
+
+**Auth:** SuperAdmin.
+
+**Errors:** 400 (bad id), 404 (not found)
 
 ---
 
@@ -4897,7 +4991,7 @@ Base: `/api/v1/notifications/`
 
 Phone alerts for these events are described under [Phone push](#phone-push-web-push) below.
 
-The daily job runs at **5 pm IST**. Events of the same type and target on the same IST day are grouped into one row (`count` > 1, e.g. "Kabir and 2 others played your challenge"); `title` and `body` are written from the grouped data when the list is read. One-time events never repeat. Rows are deleted 60 days after their last event. Shapes: `NotificationItem`, `NotificationList`, `NotificationReadResult` in shared contracts.
+The daily job runs at **5 pm IST** (gift reminders and teacher class milestones); the student comeback reminder (`streak_reminder`) goes out at **7 pm IST**, only on day 1, 3 and 7 after the student's last visit. Events of the same type and target on the same IST day are grouped into one row (`count` > 1, e.g. "Kabir and 2 others played your challenge"); `title` and `body` are written from the grouped data when the list is read. One-time events never repeat. Rows are deleted 60 days after their last event. Shapes: `NotificationItem`, `NotificationList`, `NotificationReadResult` in shared contracts.
 
 ---
 
@@ -5123,13 +5217,13 @@ Payment `mode` values: `cash`, `bank-transfer`, `upi-link`, `online`.
 | GET | `/fees/heads?schoolId=` | Teacher / Principal | query (auto-scoped to own school) | `{ heads: FeeHeadMaster[] }` |
 | PATCH | `/fees/heads/:id` | Principal | `{ name?, amount?, type? }`, future structures only | `FeeHeadMaster` |
 | POST | `/fees/heads/:id/retire` | Principal | `{ reason }` (5–500 chars); soft delete, old structures keep working | `FeeHeadMaster` |
-| POST | `/fees/structures` | Principal | `{ schoolId, academicYear, classId?, name, headIds[]?, inlineHeads[]? ({ name, amount }), installments? (1–12, default 1), dueDates[]?, lateFinePerDay?, advanceDiscountPct? (0–50, default 0) }`; creates a DRAFT | `FeeStructure` |
+| POST | `/fees/structures` | Principal | `{ schoolId, academicYear, classId, name, headIds[]?, inlineHeads[]? ({ name, amount }), installments? (1–12, default 1), dueDates[]?, lateFinePerDay?, advanceDiscountPct? (0–50, default 0) }`; creates a DRAFT. `classId` is required (`400 CLASS_REQUIRED`, `404 CLASS_NOT_FOUND`) | `FeeStructure` |
 | POST | `/fees/structures/:id/publish` | Principal | `{ reason? }`; DRAFT → PUBLISHED | `FeeStructure` |
 | GET | `/fees/structures?schoolId=&academicYear=&status=` | Teacher / Principal | query | `{ structures: FeeStructure[] }` |
 | PATCH | `/fees/structures/:id/advance-discount` | Principal | `{ advanceDiscountPct (0–50), reason }`; audited as `DISCOUNT_RULE` | `FeeStructure` |
-| POST | `/fees/invoices/generate` | Teacher / Principal | `{ schoolId, structureId, studentIds[] (1–500), dueDate?, installmentNo? (default 1), allInstallments? }`. Idempotent. `allInstallments: true` bills every instalment at once, each with its own due date. The first successful generation locks the structure. `installmentNo` above the structure's instalments → `400 BAD_INSTALLMENT`; non-students or other schools → `403 NOT_YOUR_STUDENT`; students who have left (TC) → `400 STUDENT_LEFT` | `{ invoices: FeeInvoice[], skipped: [{ studentId, reason }] }` |
-| GET | `/fees/invoices?schoolId=&status=&studentId=` | Teacher / Principal | query, paginated `page` / `limit` | `{ invoices, pagination }` |
-| GET | `/fees/defaulters?schoolId=&academicYear=` | Teacher / Principal | query | `{ defaulters: FeeInvoice[], total }` |
+| POST | `/fees/invoices/generate` | Teacher / Principal | `{ schoolId, structureId, studentIds[] (1–500), dueDate?, installmentNo? (default 1), allInstallments? }`. Idempotent. `allInstallments: true` bills every instalment at once, each with its own due date. The first successful generation locks the structure. `installmentNo` above the structure's instalments → `400 BAD_INSTALLMENT`; non-students or other schools → `403 NOT_YOUR_STUDENT`; students who have left (TC) → `400 STUDENT_LEFT`; a student whose section is in a different class than the structure's (or who has no section) → `400 WRONG_CLASS` (older structures with no class skip this check) | `{ invoices: FeeInvoice[], skipped: [{ studentId, reason }] }` |
+| GET | `/fees/invoices?schoolId=&status=&studentId=` | Teacher / Principal | query, paginated `page` / `limit` | `{ invoices, pagination }`. Each invoice also carries `studentName`, `admissionNo` and `classSection` (blank when the student record is gone) |
+| GET | `/fees/defaulters?schoolId=&academicYear=` | Teacher / Principal | query | `{ defaulters: FeeInvoice[], total }`; rows carry `studentName`, `admissionNo` and `classSection` like `/fees/invoices` |
 | GET | `/fees/dues/check?schoolId=&studentId=` | Teacher / Principal | query (TC dues check) | `{ hasDues, openInvoices }` |
 | PATCH | `/fees/invoices/:id/concession` | Principal | `{ concession, reason }`; audit-written | `FeeInvoice` |
 | POST | `/fees/invoices/:id/cancel` | Principal | `{ reason }`; unpaid invoices only | `FeeInvoice` |
@@ -5140,6 +5234,7 @@ Payment `mode` values: `cash`, `bank-transfer`, `upi-link`, `online`.
 | POST | `/fees/payments/:id/refund` | Principal | `{ reason }`; writes a new REFUND row; once per payment (`400 ALREADY_REFUNDED`) | `{ refund, invoice }` |
 | POST | `/fees/payments/collect` | Teacher / Principal | `{ schoolId?, studentId, invoiceIds[] \| amount, mode, transactionRef?, clientRequestId?, notes?, expectedTotalPaise?, preview? }`. One payment and one receipt for several bills (advance or multi-month). `invoiceIds` pays those bills in full; `amount` is spread oldest-first, the last bill may be part-paid; more than all open bills → `400 MORE_THAN_DUE`. When every remaining bill of a structure is paid together, its `advanceDiscountPct` comes off the bills not yet due (stored as a concession, audited). Bills change together or not at all (`409 BILLS_CHANGED`, also when the total differs from `expectedTotalPaise`). `preview: true` returns only the plan | Preview: `{ plan: { allocations[], discountPaise, totalPaise } }`. Record: `{ payment, plan, duplicate }` |
 | GET | `/fees/collections?schoolId=&from=&to=&receivedBy=&page=&limit=` | Teacher / Principal (scoped) | query. IST day range, max 1 year; `limit` up to 5000 for print and export | The day book: `{ from, to, rows[], pagination, totals: { byMode, collectedPaise, refundsPaise, netPaise, receipts, pending }, byCashier[] }`. Pending UPI is listed but not counted |
+| GET | `/fees/collections/export?schoolId=&from=&to=` | Principal / SuperAdmin | query. Same range rules as the day book | A `text/csv` download (UTF-8 with BOM): the fee ledger, one row per payment with date and time (IST), receipt number, status, mode, UTR, amount in rupees (refunds negative), months covered, entered by, student, admission number, class and section, and received by. File name `fee-ledger_<from>_to_<to>.csv`. The `Content-Disposition` header is exposed to the browser so the file keeps that name |
 | GET | `/fees/students/:studentId/bills?schoolId=` | Teacher / Principal (scoped) | query. Open bills, oldest due first; late fines refreshed | `{ bills: (FeeInvoice & { label, structureName, installments, advanceDiscountPct })[] }` |
 | GET | `/fees/receipts/:receiptNo?schoolId=` | Teacher / Principal (scoped) | `schoolId` is needed for SuperAdmin (receipt numbers are unique per school) | `{ payment, invoice, print: { docType, school, student, structure, installmentNo, amountPaise, amountWords, mode, transactionRef, receivedByName, date, balanceDuePaise, ... } }` |
 | GET | `/fees/settings?schoolId=` | Teacher / Principal (scoped) | query | `FeeSettings` |
@@ -5165,6 +5260,8 @@ Day and period registers, staff attendance and the absentee list. Dates are IST 
 | POST | `/attendance/periods/mark` | Teacher / Principal | `{ schoolId, sectionId, date?, periodNo (1–12), subjectId?, teacherId?, entries[], reason? }`. Feature-flagged; same entry, working-day and lock rules as the day register | `{ dayId, period }` |
 | GET | `/attendance/monthly?schoolId=&sectionId=&studentId=&year=&month=` | Teacher / Principal | query. Computed on read (half day = 0.5, leave excluded) | `{ workingDays, present, absent, half, leave, pct }` |
 | GET | `/attendance/absentees?schoolId=&date=` | Teacher / Principal | query (parent-call list) | `{ date, count, absentees }` |
+| GET | `/attendance/absentee-alerts?schoolId=&date=` | Teacher / Principal (scoped) | query. The day register queues one message per absent or half-day child, naming the child | `{ date, pending, alerts: [{ _id, studentId, studentName, section, kind: 'ABSENT' \| 'HALFDAY', status, sentAt, phone, messageHi, messageEn }] }`. `phone` is the 10-digit parent mobile or `null`; `messageHi` is in Devanagari. The screen opens a `wa.me` WhatsApp link with the message, so no paid messaging is involved |
+| POST | `/attendance/absentee-alerts/:id/sent` | Teacher / Principal (scoped) | `{ schoolId? }` | `{ _id, status: 'SENT', sentAt }`. PENDING → SENT; a repeat is harmless; another school's alert → `404 ALERT_NOT_FOUND` |
 | POST | `/attendance/staff/mark` | Principal | `{ schoolId, staffId, date?, status? (PRESENT, ABSENT, HALFDAY, LEAVE, HOLIDAY), leaveType? (CL, SL, EL, LWP) }`. `staffId` must be a Teacher or Principal of the school (`400 NOT_STAFF`) | `StaffAttendance` |
 | GET | `/attendance/staff/day?schoolId=&date=` | Teacher / Principal | query | `{ date, count, rows }` |
 | POST | `/attendance/staff/:id/regularize` | Principal | `{ status?, leaveType?, reason }` | `StaffAttendance` |
@@ -5222,7 +5319,7 @@ Base: `/api/v1/` (the routes are mounted at `/school/import-students`, `/school/
 
 **Student import.** Principal (own school) or SuperAdmin. `POST /school/import-students` takes `{ schoolId, rows[{ admissionNo, name, className, sectionName, parentPhone? }] }` (max 500 rows). Each row is validated; missing sections are created; the import is idempotent on `schoolId + admissionNo`. Student logins are minted as `adm<schoolcode><admissionNo>` with a random password. The parent phone is stored on the student's profile. Response `data`: `ImportResult { created, updated, skipped, failed, total }`.
 
-**Student records.** Each import row may also carry `dateOfBirth`, `gender`, `fatherName`, `motherName`, `guardianName`, `category`, `nationality`, `admissionDate`, `admissionClass`, `pen` and `apaar`. They are saved on the student and printed on the TC and report card. Dates are read day first. An impossible date, a future birth date, a PEN that is not 11 digits, an APAAR ID that is not 12 digits or is already used in the school, or an unknown category or gender fails that row with the reason. A re-import never overwrites: for a student that already exists it only fills blank record fields (reported under `updated`). Aadhaar numbers are never stored: there is no field, and a 12-digit PEN is refused. `GET /school/students/:studentId/record` (Teacher / Principal of the school) returns the record and its change history; `PATCH /school/students/:studentId/record` (Principal or SuperAdmin) changes only the fields sent (an empty string clears one), and every change is logged from old to new value.
+**Student records.** Each import row may also carry `dateOfBirth`, `gender`, `fatherName`, `motherName`, `guardianName`, `category`, `nationality`, `admissionDate`, `admissionClass`, `pen`, `apaar` and `address` (one line, up to 300 characters). They are saved on the student and printed on the TC and report card. Dates are read day first. An impossible date, a future birth date, a PEN that is not 11 digits, an APAAR ID that is not 12 digits or is already used in the school, or an unknown category or gender fails that row with the reason. A re-import never overwrites: for a student that already exists it only fills blank record fields (reported under `updated`). Aadhaar numbers are never stored: there is no field, and a 12-digit PEN is refused. `GET /school/students/export?schoolId=` (Principal or SuperAdmin) downloads every student still at the school (a TC takes them off) as a `text/csv` laid out for the UDISE+ census, ordered by class, section and name: admission number, PEN, APAAR, name, gender, date of birth (DD/MM/YYYY), class, section, father, mother, guardian, parent phone, category, nationality, admission date, class at admission and address. Blank means not entered; Aadhaar is never included. `GET /school/students/:studentId/record` (Teacher / Principal of the school) returns the record, the finished school years (`years[]`) and its change history; `PATCH /school/students/:studentId/record` (Principal or SuperAdmin) changes only the fields sent (an empty string clears one), and every change is logged from old to new value.
 
 **Transfer certificates (TC).** Teacher or Principal (scoped). `POST /tc/request` takes `{ schoolId, studentId, academicYear?, reason, override? }`. The server sums all open dues across years:
 
@@ -5254,6 +5351,15 @@ An issued TC sets the student's `leftSchoolAt`: they leave the class list and ca
 | GET | `/student-logins?sectionId=&schoolId=` | Principal / SuperAdmin | query | `{ school, section, allowed, counts, students[] }`. `allowed` is false below Class 6 |
 | POST | `/student-logins` | Principal / SuperAdmin | `{ sectionId, schoolId? }` | `201 { school, section, made, renewed, skipped[], slips[] }`. `400 CLASS_NOT_ON_ASKAIDE` below Class 6 |
 | POST | `/student-logins/renew` | Principal / SuperAdmin | `{ studentId, schoolId? }` | `201 { school, section, slips: [slip] }`. `404 STUDENT_NOT_FOUND`, `400 NOT_IMPORTED`, `409 SLIP_BUSY` |
+
+**Year-end promotion.** Principal (own school) or SuperAdmin with `schoolId`. The whole school moves up one class in one transaction: every student on a class list goes to the next class in the **same section name** (9th-A becomes 10th-A; a missing target section is created with the source's medium and strength, and no class teacher). Students in the school's highest class with a section pass out (`leftSchoolAt` is set, like a TC: off attendance and billing, history stays). Students listed in `keepBack` stay where they are. Each student gets a finished-year row, `School.currentAcademicYear` becomes the next year, and the old year's attendance, marks and fee records are untouched.
+
+| Method | Route | Body / Query | Response `data` |
+|--------|-------|--------------|-----------------|
+| GET | `/promotion/preview?schoolId=&fromYear=` | `fromYear` defaults to the school's year | `{ schoolYear, fromYear, toYear, alreadyDone, lastRun, blockers[{ code, message }], studentCount, sections[{ sectionId, label, outcome: 'PROMOTE' \| 'PASS_OUT' \| 'UNKNOWN', target, students[] }] }`. Blockers: `MISSING_CLASS` (the next class is not set up), `UNKNOWN_CLASS` |
+| POST | `/promotion/run` | `{ schoolId?, fromYear?, keepBack?: studentId[], expectedStudents? }` | `201 { run, schoolYear }`. `409 ALREADY_PROMOTED` (undo first), `409 LATER_YEAR_PROMOTED`, `409 PLAN_CHANGED` (class lists changed since the preview; nothing is written), `400 NOT_ON_PLAN`, `NO_STUDENTS` or a blocker code, `400 BAD_ACADEMIC_YEAR` |
+| POST | `/promotion/:runId/undo` | `{ schoolId? }` | `{ undone, skipped, removedSections, schoolYear }`. Puts students back from their finished-year rows (a student moved again since is skipped), removes created sections nothing uses yet, and restores the school year. Only the latest run, within 30 days: `409 UNDO_TOO_LATE`, `ALREADY_UNDONE` or `LATER_YEAR_PROMOTED`; `404 RUN_NOT_FOUND` |
+| GET | `/school/students/:studentId/years?schoolId=` | Teacher / Principal of the school | `{ years: [{ academicYear, section, outcome: 'PROMOTED' \| 'DETAINED' \| 'PASSED_OUT', decidedAt }] }` |
 
 **Student login slips.** Same rules as parent slips, for the students themselves: only imported students still on a class list, and only Class 6 and above (practice starts at Class 6). The login ID is built from the school code and admission number. The password is shown once, in the response that sets it, and stored hashed. A section batch skips students who already use their login; a new slip for one student replaces the password even if they use it.
 
@@ -5295,12 +5401,12 @@ The **day book** is `GET /fees/collections` (see [Fees](#25-fees)): the day's re
 
 Base: `/api/v1/demo/`
 
-A public demo school, **Saraswati Vidya Mandir (Demo)** (school code `DEMO-SVM`, `isDemo: true`): about 420 students in Classes 6–10, with fee advance-payers and defaulters, attendance, a timetable, Term-1 marks and report cards, and TCs. It is rebuilt from scratch every night at 02:00 IST and on first start. Demo accounts are left out of SuperAdmin metrics, public stats, email campaigns, badges and activity tracking. They can explore the demo school, but any change to name, email, password or photo, and creating teachers or parents, returns `403 DEMO_READ_ONLY`.
+A public demo school, **Saraswati Vidya Mandir (Demo)** (school code `DEMO-SVM`, `isDemo: true`): about 420 students in Classes 6–10, with fee advance-payers and defaulters, attendance, a timetable, Term-1 marks and report cards, and TCs. It is rebuilt from scratch every night at 02:00 IST, and on start-up when it is missing or half-built (the school exists but has no sections). A failed rebuild is retried twice, 3 and 10 minutes later; a demo login on a half-built school starts a rebuild and answers `503 DEMO_NOT_READY`. Demo accounts are left out of SuperAdmin metrics, public stats, email campaigns, badges and activity tracking. They can explore the demo school, but any change to name, email, password or photo, and creating teachers or parents, returns `403 DEMO_READ_ONLY`.
 
 | Method | Route | Access | Body / Query | Response |
 |--------|-------|--------|--------------|----------|
 | POST | `/demo/login` | Public; 20 per hour per IP | `{ role: 'principal' \| 'teacher' \| 'parent' \| 'student' }`. Any other value signs in as the principal. The parent is a parent of a 9th-A child and a 7th-A sibling (with a slip login). The student is a 9th-A student with weeks of practice history; practice uses the existing question bank and never triggers AI generation | Same shape as `/authenticate/login`: `{ success, tokens: { accessToken, refreshToken, expiresIn }, user }`, with `user.isDemo = true`. `503 DEMO_NOT_READY` or `DEMO_REBUILDING` while the school is being built |
-| GET | `/demo/status` | SuperAdmin | none | `{ ready, rebuilding, school: { name, builtAt } \| null }` |
+| GET | `/demo/status` | SuperAdmin | none | `{ ready, rebuilding, incomplete, lastFailure: { at, reason, error, attempt, retryAt } \| null, school: { name, builtAt } \| null }`. `incomplete` means half-built; `lastFailure` is cleared by the next successful rebuild and is kept per server instance only |
 | POST | `/demo/rebuild` | SuperAdmin | none | `202 { started, message }`. Wipes and rebuilds in the background |
 
 
@@ -5476,9 +5582,9 @@ Check if a document is indexed.
 
 ---
 
-#### POST `/query`
+#### POST `/v1/query`
 
-RAG-based semantic search across indexed documents.
+RAG-based question answering over the indexed chapter text.
 
 > ⚠️ **Integration gap:** No Backend caller exists. This endpoint provides the core "Ask AI about chapter content" capability but is not wired through the stack. To use it, create a Backend route + service that proxies to this endpoint.
 
@@ -5488,163 +5594,150 @@ RAG-based semantic search across indexed documents.
   "query": "Explain the properties of integers",
   "class_id": "64f1a2b3c4d5e6f7a8b9c0d1",
   "subject_id": "64f3a2b3c4d5e6f7a8b9c0d3",
-  "chapter_ids": ["64c1a2b3c4d5e6f7a8b9c0d1"]
+  "chapter_ids": ["64c1a2b3c4d5e6f7a8b9c0d1"],
+  "stream": false
 }
 ```
+
+| Field | Notes |
+|-------|-------|
+| `query` | Required. An empty or blank query is `400` |
+| `class_id`, `subject_id` | Required, 24-character hex ids (else `422`) |
+| `chapter_ids` | Required list of chapter ids to search within |
+| `stream` | Required by the request schema; the endpoint always returns one complete response |
 
 **Response (200):**
 ```json
 {
-  "results": [
-    {
-      "content": "Integers are whole numbers that can be positive, negative, or zero...",
-      "score": 0.92,
-      "metadata": {
-        "chapter_id": "64c1...",
-        "page": 12,
-        "section": "3.2 Properties of Integers"
-      }
-    }
-  ],
   "answer": "Integers have several key properties including closure, commutative, and associative properties...",
   "sources": [
     {
-      "chapter": "Number System",
-      "page": 12,
-      "relevance": 0.92
+      "chapter_ids": ["64c1a2b3c4d5e6f7a8b9c0d1"],
+      "subject_id": "64f3a2b3c4d5e6f7a8b9c0d3",
+      "class_id": "64f1a2b3c4d5e6f7a8b9c0d1",
+      "source_files": ["number-system.pdf"]
     }
   ]
 }
 ```
 
+**Errors:** `400` (empty query), `422` (invalid ids), `500` (query failed)
+
 ---
 
 #### POST `/v1/generate-questions`
 
-AI-powered question generation.
+AI-powered question generation, grounded in the chapter's indexed text. A call can take a while; the Backend waits up to 240 seconds for it.
 
 **Request:**
 ```json
 {
-  "chapter_id": "64c1a2b3c4d5e6f7a8b9c0d1",
   "class_id": "64f1a2b3c4d5e6f7a8b9c0d1",
   "subject_id": "64f3a2b3c4d5e6f7a8b9c0d3",
-  "question_type": "MCQ",
+  "chapter_id": "64c1a2b3c4d5e6f7a8b9c0d1",
+  "topics": ["Natural Numbers", "Integers"],
+  "n": 10,
+  "type": "mcq",
+  "is_distinct": false,
   "difficulty": "medium",
-  "count": 10,
-  "topics": ["Natural Numbers", "Integers"]
+  "max_retries": 1
 }
 ```
+
+| Field | Notes |
+|-------|-------|
+| `class_id`, `subject_id`, `chapter_id` | Required, 24-character hex ids (else `422`) |
+| `topics` | Required list of topic names or ids |
+| `n` | 1 to 50 (default 10); out of range is `422` |
+| `type` | `mcq` (default) or `subjective` |
+| `difficulty` | Optional |
+| `max_retries` | Optional total LLM attempts. A low value (such as 1) is used for a fast first batch. When more than one attempt is allowed, the first round asks the model for a few extra questions so invalid ones are already covered |
 
 **Response (200):**
 ```json
 {
   "questions": [
     {
-      "question": "Which of the following is an integer?",
+      "question_text": "Which of the following is an integer?",
+      "answer": "-3",
+      "difficulty": "medium",
+      "type": "mcq",
+      "explanation": "Integers include positive and negative whole numbers and zero.",
+      "topic_ids": ["64t1a2b3c4d5e6f7a8b9c0d1"],
       "options": ["2.5", "-3", "√2", "3/4"],
-      "correctAnswer": "-3",
-      "explanation": "Integers include positive and negative whole numbers...",
-      "topic": "Integers",
-      "difficulty": "medium"
+      "correct_option_index": 1
     }
   ],
-  "generated_count": 10,
-  "model_used": "openrouter/meta-llama/llama-3-8b-instruct"
+  "count": 1
 }
 ```
+
+Questions are written as plain text: maths uses Unicode symbols (x², √3, π, ∠ABC) and never markdown or LaTeX. MCQ options are stored without a leading `A.` or `B)` letter, because the Backend shuffles options before serving them, and `answer` is the option at `correct_option_index`. Fewer than `n` questions can come back when the chapter text cannot support more valid ones.
+
+**Errors:** `422` (invalid ids or `n`), `500` (generation failed)
 
 ---
 
 ### 3. AI Insights
 
+Each endpoint asks the LLM (the live model, or the one set for the "Learning insights" feature) for a short written summary. Student insights (chapter and subject) speak to the student directly as "you" and "your". The Backend caches these and limits how many fresh ones each user can ask for per day (see [Progress](#7-progress)).
+
 ---
 
 #### GET `/v1/ai-insights/chapter`
 
-Generate chapter-level learning insights.
+Chapter-level insight for one student: how they are doing on the chapter's topics, and which topics they have not tried yet.
 
 **Query:** `?user_id=64f1...&chapter_id=64c1...`
 
 **Response (200):**
 ```json
 {
-  "insights": {
-    "summary": "Strong performance in basic concepts but struggles with advanced topics.",
-    "strengths": ["Number recognition", "Basic operations"],
-    "weaknesses": ["Negative numbers", "Word problems"],
-    "recommendations": [
-      "Focus on integer operations with visual aids",
-      "Practice real-world application problems"
-    ],
-    "confidence": 0.87
-  }
+  "insight": "You are doing well on Real Numbers, but Euclid's division lemma needs more practice. You have not tried Irrational numbers yet, so start there next."
 }
 ```
+
+`insight` is one short paragraph (about 50 words). A student with no progress yet gets a friendly "start practising" message instead.
 
 ---
 
 #### GET `/v1/ai-insights/subject`
 
-Generate subject-level learning insights.
+Subject-level insight for one student: which chapters are weak and need practice.
 
 **Query:** `?user_id=64f1...&subject_id=64f3...`
 
 **Response (200):**
 ```json
 {
-  "insights": {
-    "overallLevel": "Intermediate",
-    "masteryPercentage": 65,
-    "chapterBreakdown": [
-      {
-        "chapterName": "Number System",
-        "mastery": 80,
-        "status": "proficient"
-      },
-      {
-        "chapterName": "Algebra",
-        "mastery": 45,
-        "status": "learning"
-      }
-    ],
-    "nextSteps": [
-      "Complete algebra fundamentals",
-      "Review fraction operations"
-    ]
-  }
+  "insight": "Your Algebra chapter needs the most practice, while you are strong in Number Systems. Spend a little time each day on Algebra."
 }
 ```
+
+`insight` is one short paragraph (40 to 50 words).
 
 ---
 
 #### GET `/v1/ai-insights/teacher/class`
 
-Generate teacher-specific class insights.
+Class-level insight for a teacher: a recommendation paragraph plus structured weak-topic data, built from the teacher's linked students.
 
-**Query:** `?teacher_id=64f1...&class_id=64f2...&subject_id=64f3...`
+**Query:** `?teacher_id=64f1...&subject_id=64f3...` (both required, `400` otherwise)
 
 **Response (200):**
 ```json
 {
-  "insights": {
-    "classAverage": 72,
-    "topPerformers": [ "..." ],
-    "strugglingStudents": [ "..." ],
-    "weakTopics": [
-      {
-        "topicName": "Integers",
-        "classAverage": 45,
-        "recommendation": "Review negative number concepts with visual aids"
-      }
-    ],
-    "suggestedActions": [
-      "Conduct remedial session on integers",
-      "Assign practice worksheets for fractions"
-    ]
-  }
+  "insight": "Many students find Integers hard. Plan a short revision session and set a practice quiz before moving on.",
+  "weak_topics": [
+    { "name": "Integers", "chapter": "Number Systems", "pct_weak": 0.55, "students_weak": 11, "students_attempted": 20 }
+  ],
+  "students_needing_help": 7,
+  "total_students": 24,
+  "unstarted_chapters": ["Algebra"]
 }
 ```
+
+`weak_topics` lists topics where at least 40 percent of the students who tried them are weak (up to 10, worst first); `unstarted_chapters` holds up to 5 chapter names.
 
 ---
 
@@ -5968,7 +6061,7 @@ Service metrics (Prometheus format).
 ```
 # HELP http_requests_total Total HTTP requests
 # TYPE http_requests_total counter
-http_requests_total{method="POST",endpoint="/query"} 1520
+http_requests_total{method="POST",endpoint="/v1/query"} 1520
 ...
 ```
 
@@ -6050,12 +6143,12 @@ Deletes the feature's own choice; it follows the live model at the provider's de
 |------|---------|
 | `400` | Bad Request — missing or invalid fields |
 | `401` | Unauthorized — invalid/missing JWT token |
-| `403` | Forbidden — insufficient role permissions, or another user's or school's records (`NOT_YOUR_DATA`, `NOT_YOUR_SCHOOL`, `NO_SCHOOL`) |
+| `403` | Forbidden — insufficient role permissions, or another user's or school's records (`NOT_YOUR_DATA`, `NOT_YOUR_SCHOOL`, `NO_SCHOOL`), or a cookie-authenticated write from a disallowed origin (`CSRF_ORIGIN`) |
 | `404` | Not Found — resource does not exist |
 | `409` | Conflict — duplicate entry (email, code, etc.) |
 | `413` | Payload Too Large — file exceeds limit |
 | `422` | Unprocessable Entity — validation error |
-| `429` | Too Many Requests — rate limit exceeded |
+| `429` | Too Many Requests — rate limit exceeded, or a daily AI limit reached (`AI_DAILY_LIMIT`) |
 | `500` | Internal Server Error |
 | `502` | Bad Gateway — AI Service error (proxied) |
 | `504` | Gateway Timeout — AI Service timeout |
@@ -6104,7 +6197,7 @@ Rate-limited requests (`429`) return `{ "success": false, "message": "Too many .
 | Public challenge play (`POST /challenges/:code/attempts`) | 20 req | 10 min |
 | Class link join info (`GET /teacher-classes/join/:code`) | 120 req | 10 min |
 | Inline feedback (`/inline-feedback`) | 10 req | 1 min |
-| Feedback form (`POST /feedback`) | 5 req | 1 hour |
+| Feedback form (`POST /feedback`; per signed-in user, per IP for guests) | 10 req (signed in) / 5 req (guests) | 1 hour |
 | Demo school sign-in (`POST /demo/login`) | 20 req | 1 hour |
 | AI System model test (`/admin/system/llm/test`) | 10 req | 1 min |
 | AI System switch / reset (`/admin/system/llm/active`, `/reset`) | 5 req | 10 min |
@@ -6126,6 +6219,7 @@ Most limiters send the IETF draft-8 `RateLimit` and `RateLimit-Policy` headers i
   accountType: "Student" | "Teacher" | "Principal" | "Parent" | "SuperAdmin" | "NormalUser";
   image?: string;
   class?: string;          // Class ObjectId
+  emailVerified?: boolean; // false after an email signup until the emailed link is clicked; true for Google signups
   acquisition?: {          // first-touch attribution sent at signup (UserAcquisition)
     source?: "referral" | "challenge" | "class" | "organic";
     ref?: string;
