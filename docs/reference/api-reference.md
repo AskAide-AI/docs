@@ -48,6 +48,7 @@ sidebar_position: 620
   - [Principal Today](#31-principal-today)
   - [Demo School](#32-demo-school)
   - [Announcements](#33-announcements)
+  - [Board Sprint](#34-board-sprint)
 - [AI Service API (`/`)](#ai-service-api)
   - [Document Management](#1-document-management)
   - [Search & RAG](#2-search--rag)
@@ -584,7 +585,7 @@ Finish the change with the code sent to the new address. The login email switche
 
 #### DELETE `/delete`
 
-Delete user account and all associated data.
+Soft-delete the account: it is switched off and signed out at once, can be restored on request for 30 days, then personal data is erased (payment and school records are kept). `403 ACCOUNT_PROTECTED` for demo and SuperAdmin accounts.
 
 **Response (200):**
 ```json
@@ -595,6 +596,10 @@ Delete user account and all associated data.
 ```
 
 ---
+
+#### PUT `/study-class`
+
+`{ classId }` (Class 6–12). Saves the class picked in the first-run wizard for a student without a school, only while the account has none; the first practice session replaces it. Returns `{ saved, studyClass }`. `403 NOT_ALLOWED` for school students, `400 INVALID_CLASS`.
 
 #### PUT `/display-picture`
 
@@ -4022,6 +4027,8 @@ Triage one message.
 
 `status` is `new`, `in_progress`, `resolved` or `archived`. Both fields are optional.
 
+With `status: "resolved"` you may add `notify: { message?, link? }` (message ≤ 300 characters, link an in-app path). The reporter gets one `feedback_resolved` notification, at most once per report; the response includes `notified`. Errors: `NOTIFY_NEEDS_RESOLVED`, `MESSAGE_TOO_LONG`, `INVALID_LINK`.
+
 **Response (200):** `message` "Feedback updated", `data` is the updated message.
 
 **Errors:** 400 (`Invalid feedback id`, `Invalid status`), 404 (not found)
@@ -4424,6 +4431,10 @@ Feedback sentiment insights.
 ```
 
 ---
+
+#### GET `/question-jobs` and retries
+
+Recent failures carry `_id` and `failedAttempts`. `POST /question-jobs/:id/retry` retries one job (`409 JOB_NOT_RETRYABLE`); `POST /question-jobs/retry-failed` with `{ limit }` (≤ 10) returns `{ started, skipped, remainingFailed }`. `GET /overview` also returns `demoSchools`.
 
 ### 20. AI System (LLM)
 
@@ -4986,6 +4997,8 @@ Base: `/api/v1/notifications/`
 | `homework_reminder` | A teacher pressed Remind on a quiz (`POST /quiz/:quizId/remind`): sent once per student per quiz |
 | `badge_earned` | You earned a badge |
 | `class_joined` | Students joined a teacher's class link |
+| `feedback_resolved` | A problem you reported was marked resolved |
+| `child_absent` / `child_absent_corrected` | A parent's child was marked absent or half-day, or that mark was later corrected. These pushes are not counted in the daily limit but still wait out quiet hours |
 | `class_milestone` | Daily job: a teacher's class report or certificate unlocked (sent once) |
 | `announcement` | A SuperAdmin announcement ([Announcements](#33-announcements)); `title` and `body` are the message |
 
@@ -5260,7 +5273,8 @@ Day and period registers, staff attendance and the absentee list. Dates are IST 
 | POST | `/attendance/periods/mark` | Teacher / Principal | `{ schoolId, sectionId, date?, periodNo (1–12), subjectId?, teacherId?, entries[], reason? }`. Feature-flagged; same entry, working-day and lock rules as the day register | `{ dayId, period }` |
 | GET | `/attendance/monthly?schoolId=&sectionId=&studentId=&year=&month=` | Teacher / Principal | query. Computed on read (half day = 0.5, leave excluded) | `{ workingDays, present, absent, half, leave, pct }` |
 | GET | `/attendance/absentees?schoolId=&date=` | Teacher / Principal | query (parent-call list) | `{ date, count, absentees }` |
-| GET | `/attendance/absentee-alerts?schoolId=&date=` | Teacher / Principal (scoped) | query. The day register queues one message per absent or half-day child, naming the child | `{ date, pending, alerts: [{ _id, studentId, studentName, section, kind: 'ABSENT' \| 'HALFDAY', status, sentAt, phone, messageHi, messageEn }] }`. `phone` is the 10-digit parent mobile or `null`; `messageHi` is in Devanagari. The screen opens a `wa.me` WhatsApp link with the message, so no paid messaging is involved |
+| GET | `/attendance/absentee-alerts?schoolId=&date=` | Teacher / Principal (scoped) | query. The day register queues one message per absent or half-day child, naming the child | `{ date, pending, summary, alerts: [{ _id, studentId, studentName, sectionId, section, kind: 'ABSENT' \| 'HALFDAY', status, sentAt, channel, appParents, held, correctedAt, correctedTo, phone, messageHi, messageEn }] }`. About 15 minutes after marking, linked parents are told in the app (`channel: 'app'`); if none can be reached the row stays `PENDING` and the screen opens a `wa.me` WhatsApp link |
+| POST | `/attendance/absentee-alerts/held` | Teacher / Principal (scoped) | `{ schoolId, sectionId, date?, action: 'release' \| 'discard' }`. Alerts are held when more than half a section (at least 4 students) is absent | `{ released, sent, waiting }` or `{ discarded }` |
 | POST | `/attendance/absentee-alerts/:id/sent` | Teacher / Principal (scoped) | `{ schoolId? }` | `{ _id, status: 'SENT', sentAt }`. PENDING → SENT; a repeat is harmless; another school's alert → `404 ALERT_NOT_FOUND` |
 | POST | `/attendance/staff/mark` | Principal | `{ schoolId, staffId, date?, status? (PRESENT, ABSENT, HALFDAY, LEAVE, HOLIDAY), leaveType? (CL, SL, EL, LWP) }`. `staffId` must be a Teacher or Principal of the school (`400 NOT_STAFF`) | `StaffAttendance` |
 | GET | `/attendance/staff/day?schoolId=&date=` | Teacher / Principal | query | `{ date, count, rows }` |
@@ -5425,7 +5439,24 @@ A SuperAdmin message put into the notification bell of every user in the chosen 
 | GET | `/announcements?page=&limit=` | SuperAdmin | query (`limit` up to 50) | `{ items: AdminAnnouncement[], pagination }`, newest first, each with `readCount` |
 | DELETE | `/announcements/:id` | SuperAdmin | none | `{ id, removedFrom }`. Deletes the bell rows everywhere and keeps the record as `withdrawn`. `409 ALREADY_WITHDRAWN`; `409 STILL_SENDING` while the send is still running (for up to 10 minutes). Phone alerts already shown are not recalled |
 
+Announcements can also go to named users: send `userIds` (1–50) instead of `roles` (exactly one of the two). `POST /announcements/users/lookup` `{ emails }` and `GET /announcements/users/search?q=` support the picker.
+
 ---
+
+### 34. Board Sprint
+
+Base `/api/v1/board-sprint`. Step-marked answers to CBSE board papers. Full request and response shapes are in the [Shared Contracts](../shared-contracts/api-definitions.md).
+
+| Endpoints | Who | Purpose |
+|---|---|---|
+| `GET /papers`, `GET /papers/:paperId` | Public | Paper list and free papers. A paid paper needs a purchase of its subject pack, else `403 PAPER_LOCKED` |
+| `GET /access/me` | Signed in | Packs you own |
+| `POST /quick-account` | Guest | Create a student account from an email at the moment of buying (`409 EMAIL_TAKEN`) |
+| `POST /orders`, `GET /orders/:orderId`, `POST /razorpay/verify` | Signed in | Create and confirm a purchase. The server sets the price and checks the payment with the gateway |
+| `POST /pay-links`, `GET /pay-links/:code` and its `/orders`, `/razorpay/verify` routes | Student creates; parent pays signed out | "Ask a parent to pay" links, valid 7 days |
+| `POST /razorpay/webhook`, `POST /webhook` | Payment gateways | Signed payment notifications |
+| `/interest`, `/requests` (and their `/me` routes) | Public / signed in | "I want this" and notify-me |
+| `GET /admin/sales`, `/admin/interest`, `/admin/requests` | SuperAdmin | Sales and demand summaries |
 
 ## AI Service API
 
@@ -5772,6 +5803,8 @@ AI content generation agent.
 ```
 
 ---
+
+A message that isn't a request (thanks, abuse, gibberish, off-topic) gets `{ success: false, needs_clarification: false, reply_only: true, message_kind, ai_message }`; the Backend returns it as `200` with `replyOnly: true` and `messageKind`.
 
 #### GET `/v1/ai-agent/classes`
 

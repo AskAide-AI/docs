@@ -57,7 +57,7 @@ sidebar_position: 400
 
 | Package | Version | Purpose |
 |---------|---------|---------|
-| **@sendgrid/mail** | ^8.1.6 | Email sending over the SendGrid HTTPS API (OTP, email confirmation links, notifications, campaigns) — replaced `nodemailer`, because Render blocks outbound SMTP ports |
+| **@sendgrid/mail** | ^8.1.6 | Email sending over the SendGrid HTTPS API (OTP, email confirmation links, notifications, campaigns) — used when `BREVO_API_KEY` is not set (Brevo is called with plain `fetch`); replaced `nodemailer`, because Render blocks outbound SMTP ports |
 | **web-push** | ^3.6.7 | Phone push notifications (web push). Off until the three VAPID settings are set |
 
 ---

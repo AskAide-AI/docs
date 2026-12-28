@@ -8,7 +8,7 @@ sidebar_position: 260
 
 > All notable changes to the AskAideAI frontend will be documented in this file.
 > Format: [Semantic Versioning](https://semver.org/)
-> Last Updated: December 6, 2026
+> Last Updated: December 28, 2026
 
 ---
 
@@ -17,6 +17,23 @@ sidebar_position: 260
 ### December 2026
 
 #### Added
+- **Board Sprint** (2026-12-07 to 2026-12-28) — CBSE papers with step-marked answers the student ticks; 2023 free, later years paid. Class 10 packs and twelve Class 12 subjects, Razorpay checkout verified on the server, buying without a signup page, and **Ask a parent to pay** on WhatsApp.
+- **CBSE sample papers, syllabus and date sheet pages** (2026-12-07 to 2026-12-13) — with chapter marks on Class 10 past-paper pages and a **Board papers** link for Class 10 and 12 students.
+- **Information pages and ads** (2026-12-07 to 2026-12-21) — `/delete-account`, `/contact`, `/editorial-policy`, `/updates`; AdSense slots for guests on past-paper pages.
+- **Admin** (2026-12-07 to 2026-12-12) — a "Needs attention" strip, retry for failed question jobs, Board Sprint panels, announcements to named people, and "your report is fixed" messages.
+- **Attendance alerts** (2026-12-14) — parents linked in the app are alerted automatically; held and corrected rows are shown.
+- **Report a failed AI reply** (2026-12-15).
+
+#### Fixed
+- **Practice** (2026-12-06) — no questions from another chapter or difficulty; dropdowns open upward when covered.
+- **Attendance** (2026-12-15) — a submitted day reopens with its saved statuses.
+- **AI chat and generator** (2026-12-16 to 2026-12-17) — a reply that is not a request shows as a plain note; each reply appears and is saved once, and a finished quiz is no longer lost.
+- **Fill-in-the-blank marking** (2026-12-12) — listed synonyms are accepted.
+
+#### Improved
+- **Search** (2026-12-07 to 2026-12-17) — real 404s, `llms.txt`, "Keep going" links on chapter pages, no layout shift from font loading, private pages kept out of search.
+- **Phone UI** (2026-12-06) — Help moved into the Menu, a labelled **Ask AI** button, larger quiz card buttons.
+- **Deploys** (2026-12-17) — tests in three parallel parts alongside the build.
 - **Study results come first** (2026-12-04) — the results screen opens before any badge (a new badge is its own card; confetti only from 50% correct). Esc and a tap outside no longer skip it. A **Weak topics** card names the topics under 50% correct in that session (worst first, at most three) with a **Practise these** button; with no weak topic, **Practise again** takes its place. **Practise** is the large primary action, the rating sits on one line right under it, and **Challenge on WhatsApp** is a secondary button. The results screen is a real dialog (`ui/Modal` with `dismiss="escape"`): focus is trapped and the page behind is inert. See [Study Session Flow](../features/study-session-flow.md#during-and-after-a-session).
 - **10-answer pause** (2026-12-04) — after every 10th answer the practice screen pauses with "10 done. You got N of 10 right. Continue or finish?" under the answered question, instead of question 10 of 10 turning into 11 of 20. The first-session "5 done" card gives way to it at 10.
 - **Wrong answer waits for Next** (2026-12-04) — a wrong answer shows an answer panel with the verdict and the full explanation, and **Next** stays pinned below it (at the 10-answer pause the panel shows too, and **Continue** and **Finish and see results** take the place of Next). Right answers still move on after 1.5 s. **Report** sits under the question and holds the question that was on screen when it was tapped; the 1 to 4 option shortcuts ignore keys typed in fields and open dialogs.

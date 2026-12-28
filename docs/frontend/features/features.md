@@ -382,7 +382,7 @@ sidebar_position: 70
 
 ### Announcements
 **Status:** ✅ Completed
-**Description:** A SuperAdmin writes a short message and puts it in the notification bell of every user in the chosen groups. The form has a **Title** (up to 80 characters), a **Message** (up to 300), an optional **Open this page when tapped** link (an AskAide page such as `/study`; outside links are refused), **Send to** group buttons (Students, Teachers, Parents, Principals, Normal users, Super admins for testing) and a **School** picker (default: all schools). A live line says **Goes to N users**, a preview shows how the bell row will look, and a note warns if some of the same people got an announcement in the last 24 hours. **Review and send** opens a confirm dialog. Each confirmation carries one request id, so a retry cannot send twice. The **Sent** list shows each announcement with its status (Sending, Sent, Stopped, Withdrawn), how many users it reached, how many have read it and, once the phone alerts are sent, how many phones it reached ("pushed to N phones"). The confirm dialog notes that phones with alerts on also get it as a push straight away, and shows a warning when it is night in India (9:30 pm to 7 am IST), because announcements are not held back for quiet hours. **Withdraw** removes it from every bell, including for people who already read it, but cannot take back a phone alert that was already shown. Users see it in the bell and as a toast the next time they open the app, and on their phone if alerts are on.
+**Description:** A SuperAdmin writes a short message and puts it in the notification bell of every user in the chosen groups. The form has a **Title** (up to 80 characters), a **Message** (up to 300), an optional **Open this page when tapped** link (an AskAide page such as `/study`; outside links are refused), **Send to** group buttons (Students, Teachers, Parents, Principals, Normal users, Super admins for testing) and a **School** picker (default: all schools). Instead of groups, a message can go to specific people: paste their email addresses or search by name or email. A live line says **Goes to N users**, a preview shows how the bell row will look, and a note warns if some of the same people got an announcement in the last 24 hours. **Review and send** opens a confirm dialog. Each confirmation carries one request id, so a retry cannot send twice. The **Sent** list shows each announcement with its status (Sending, Sent, Stopped, Withdrawn), how many users it reached, how many have read it and, once the phone alerts are sent, how many phones it reached ("pushed to N phones"). The confirm dialog notes that phones with alerts on also get it as a push straight away, and shows a warning when it is night in India (9:30 pm to 7 am IST), because announcements are not held back for quiet hours. **Withdraw** removes it from every bell, including for people who already read it, but cannot take back a phone alert that was already shown. Users see it in the bell and as a toast the next time they open the app, and on their phone if alerts are on.
 **Pages:** /admin (Announcements tab)
 **Components:**
 - `admin/AnnouncementsPanel.jsx`
@@ -395,7 +395,7 @@ sidebar_position: 70
 
 ### Feedback Inbox
 **Status:** ✅ Completed
-**Description:** The **Feedback** tab lists the reports sent from the feedback form, the floating Help pill and the Report buttons. Each card shows the type (Wrong answer / question, App not working, Hard to understand, Idea), the page or question it came from, the device and app build, and any error message that was attached. Status filters carry their own counts so the backlog is visible, a message can be moved between statuses, and when the sender left a WhatsApp number (Teachers and Principals only) there is a **Reply on WhatsApp** link. **Delete** removes a message after a confirm dialog.
+**Description:** The **Feedback** tab lists the reports sent from the feedback form and the Report buttons. Each card shows the type (Wrong answer / question, App not working, Hard to understand, Idea), the page or question it came from, the device and app build, and any error message that was attached. Status filters carry their own counts so the backlog is visible, a message can be moved between statuses, and when the sender left a WhatsApp number (Teachers and Principals only) there is a **Reply on WhatsApp** link. **Delete** removes a message after a confirm dialog. Resolving a report that came from a signed-in user opens a box with an editable message, an optional in-app link and a tick to notify them; the card then shows **Student notified**.
 **Pages:** /admin (Feedback tab)
 **Components:**
 - `admin/FeedbackCenter.jsx`, `admin/FeedbackInbox.jsx`
@@ -419,6 +419,15 @@ sidebar_position: 70
 ---
 
 ## Role-Based Dashboards
+
+### Board Papers Shortcut
+**Status:** ✅ Completed
+**Description:** Class 10, Class 12 and not-yet-known students see **Board papers** in the sidebar and phone Menu, opening their class's past-paper page. The class comes from the school class, or for students without a school from the class saved on the account (from recent practice or the first-run wizard). The same class drives the board countdown card.
+**Components:**
+- `hooks/useBoardClass.js`, `utils/boardClass.js`
+**Added:** December 2026
+
+---
 
 ### Student Dashboard
 **Status:** ✅ Shipped (live data)
@@ -658,7 +667,7 @@ School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school p
 
 ### Parent Messages and Class Teachers (Attendance)
 **Status:** ✅ Completed
-**Description:** Two more Attendance tabs. **Parent messages** lists, for a chosen day, one message per absent or half-day child from the day register. The office taps **WhatsApp (हिंदी)** or **WhatsApp (English)**, WhatsApp opens with the text already written, the office presses send from its own phone and then taps **Mark sent**. It is not an automatic or paid messaging service, and a child with no valid phone number on file says so. **Class teachers** (Principal and SuperAdmin) has one picker per section; "Not set" keeps the section open to every teacher, and the server can refuse changes from other teachers (shown as an error message).
+**Description:** Two more Attendance tabs. **Parent messages** lists, for a chosen day, one message per absent or half-day child from the day register. The office taps **WhatsApp (हिंदी)** or **WhatsApp (English)**, WhatsApp opens with the text already written, the office presses send from its own phone and then taps **Mark sent**. The WhatsApp step is not an automatic or paid messaging service, and a child with no valid phone number on file says so. **Class teachers** (Principal and SuperAdmin) has one picker per section; "Not set" keeps the section open to every teacher, and the server can refuse changes from other teachers (shown as an error message). Since mid-December the app also sends the absence alert to linked parents by itself: each row shows **Reached in app**, the WhatsApp buttons for rows still to send, **Held: confirm** or **Corrected**, and a summary line counts them. When more than half a class is marked absent the alerts are held until the office sends or discards them. Reopening a submitted day on the Mark screen now loads the saved statuses, so fixing one child cannot flip the others back to Present.
 **Pages:** /school-ops/attendance/alerts, /school-ops/attendance/class-teachers
 **Components:**
 - `school-ops/attendance/AlertsPanel.jsx`, `school-ops/attendance/ClassTeachersPanel.jsx`
@@ -748,6 +757,44 @@ School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school p
 - GET `/notices?schoolId&page`, POST `/notices`, PATCH `/notices/:id`, DELETE `/notices/:id`
 - POST `/parent-dashboard/notices/read`
 **Added:** October 2026
+
+---
+
+## Board Exam Resources
+
+### Sample Papers, Syllabus and Date Sheet
+**Status:** ✅ Completed
+**Description:** Public, prerendered pages for Class 10 and 12 students. **Sample papers** (`/cbse-sample-papers/`): CBSE's own 2026-27 sample question paper and marking scheme for the subjects that have past-paper pages. **Syllabus** (`/cbse-syllabus/`): unit-wise marks, chapters and paper pattern from CBSE's curriculum, including what is not in the board exam. **Date sheet** (`/cbse-date-sheet/`): every paper of CBSE's 2027 date sheet, with search by name or subject code and **My date sheet**, where a student picks subjects and sees the days left and the gap before each paper (kept in the browser only). Past-paper, sample-paper, syllabus and date-sheet pages link to each other. Class 10 Maths Standard and Science past-paper pages also list chapters by average marks in the 2023 to 2026 papers, with a link that opens the Free Paper Generator with the class and subject chosen.
+**Pages:** /cbse-sample-papers/, /cbse-syllabus/, /cbse-date-sheet/
+**Components:**
+- `pages/SamplePaperPage.jsx`, `pages/SyllabusPage.jsx`, `pages/DateSheetPage.jsx`
+**Added:** December 2026
+
+---
+
+### Board Sprint
+**Status:** ✅ Completed
+**Description:** CBSE board papers with step-by-step model answers that the student marks for themselves. Each question shows the steps and the marks each one earns; the student ticks the steps they wrote, and the ticks stay on that device. Figures link to every page of the paper they are printed on, and "answer any N" questions count only the best N. Packs cover Class 10 (Maths Standard with Science, Maths Basic, Social Science, English) and twelve Class 12 subjects. The 2023 paper of each subject is free; later years are paid (see [askaide.in/pricing](https://askaide.in/pricing/) and the site's Terms). The model answers are AskAide's, following CBSE's marking scheme; AskAide is not affiliated with CBSE.
+- **Finding it:** free-paper cards on the past-paper pages, a card on the session result screen (after a Class 10 or 12 session of at least 5 answers and a score of 50% or more, not more than once in 3 days), a row on the board countdown card, and a sidebar and Menu entry for owners
+- **Free paper:** opens with one example question and its answer shown
+- **Buying:** a signed-in student enters a mobile number; a guest enters email and mobile, gets an account without a separate signup page, and pays in the Razorpay checkout. The server verifies the payment before anything unlocks. `VITE_BOARD_SPRINT_ON_SALE` switches the buy card on
+- **Ask a parent to pay:** the student shares a link on WhatsApp; the parent pays on `/board-sprint/pay/:code` without signing in
+**Pages:** /board-sprint, /board-sprint/:paperId, /board-sprint/paid, /board-sprint/pay/:code
+**Components:**
+- `pages/BoardSprintPage.jsx`, `board-sprint/*`, `data/boardSprint.static.js`
+**API Dependencies:**
+- `/board-sprint/*`: papers, access, orders and payment verification, quick account, pay links, interest and requests
+**Added:** December 2026
+
+---
+
+### Public Information Pages and Ads
+**Status:** ✅ Completed
+**Description:** `/contact`, `/editorial-policy` (how content is made, reviewed and where AI is used), `/updates` (dated changes) and `/delete-account` (how to delete an account, in the app or by email, and what is erased) are public and footer-linked. Past-paper subject pages can show Google AdSense units to guests only, with non-personalised ads in fixed sizes; a slot with no configured ad unit, or an unfilled or blocked ad, takes no space.
+**Pages:** /contact, /editorial-policy, /updates, /delete-account
+**Components:**
+- `pages/info/*`, `ads/AdSlot.jsx`
+**Added:** December 2026
 
 ---
 
@@ -859,11 +906,11 @@ School-only classes: Nursery, LKG, UKG and Classes 1 to 5 appear in the school p
 
 ### Feedback Form
 **Status:** ✅ Completed
-**Description:** Users can report a problem or send an idea. The form has four type chips (Wrong answer / question, App not working, Hard to understand, Idea) and a message box; the page, question, app version and device are filled in automatically as a short summary, signed-in users are not asked for a name, and Teachers and Principals can leave an optional WhatsApp number for a reply. An empty message shows "Write a few words so we can fix it." and the form ends on a thank-you card that stays. It opens as a dialog from a floating **Help** pill on phones (bottom-left, on most app pages), from **Report** next to a practice question, and from **Report this problem** on the 404 page, the crash screen, the practice error state and the dashboard load error, with the page address and the error message attached (never a stack trace). The SuperAdmin reads them in the Feedback Inbox.
+**Description:** Users can report a problem or send an idea. The form has four type chips (Wrong answer / question, App not working, Hard to understand, Idea) and a message box; the page, question, app version and device are filled in automatically as a short summary, signed-in users are not asked for a name, and Teachers and Principals can leave an optional WhatsApp number for a reply. An empty message shows "Write a few words so we can fix it." and the form ends on a thank-you card that stays. It opens as a dialog from **Help & feedback** in the phone Menu, from **Report** next to a practice question, and from **Report this problem** on the 404 page, the crash screen, the practice error state, the dashboard load error and a failed AI reply (chat or AI Generator), with the page address and the error message attached (never a stack trace). The SuperAdmin reads them in the Feedback Inbox.
 **Pages:** /feedback, and the dialog on app pages
 **Components:** 
 - `FeedbackForm.jsx`
-- `feedback/FeedbackModal.jsx`, `feedback/ReportProblemButton.jsx`, `layout/FloatingFeedback.jsx`
+- `feedback/FeedbackModal.jsx`, `feedback/ReportProblemButton.jsx`
 **API Dependencies:** 
 - POST `/feedback`
 **Added:** Initial release

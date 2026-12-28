@@ -12,7 +12,7 @@ sidebar_position: 390
 
 ## Current Status
 
-> ✅ **Tests are implemented.** 71 test files exist: 63 across 23 of the 27 modules and 8 for shared code in `src/shared/tests/` (academic year helper, cache, cookie auth and CSRF check, CSV, daily quota, the OTP model, rate-limit skip, operator-key stripping). The modules covered are announcement, attendance, auth, challenge, content, demo, fees, gradebook, notice, notification, onboarding, parent, principal, progress, question-paper, questions, quiz, referral, school, supporting, teacher, timetable and user. Most test a service with mocked models; a few test a controller or mount a real router (see [Route Tests](#route-tests)).
+> ✅ **Tests are implemented.** 88 test files exist: 78 across 26 of the 28 modules and 10 for shared code in `src/shared/tests/` (academic year helper, cache, cookie auth and CSRF check, CSV, daily quota, the OTP model, rate-limit skip, operator-key stripping). The modules covered are announcement, attendance, auth, challenge, content, demo, fees, gradebook, notice, notification, onboarding, parent, principal, progress, question-paper, questions, quiz, referral, school, supporting, teacher, timetable and user. Most test a service with mocked models; a few test a controller or mount a real router (see [Route Tests](#route-tests)).
 
 **Continuous integration.** A GitHub Actions workflow runs `npm test` on Node 22 on every push and pull request to `main`, and every Monday at 09:00 IST (so dependency breakage shows up without a push). It needs no database or API keys. `npm run lint` also runs but does not block: it still reports unused-variable errors. CI does not gate the deploy.
 
@@ -187,7 +187,7 @@ describe('Quiz Service', () => {
 - No coverage thresholds configured
 - Tests use mocked DB — no `mongodb-memory-server` in-memory integration tests
 
-**Modules without tests:** `ai-assistant`, `campaign`, `feedback`, `goal` (23/27 modules = 85% have tests).
+**Modules without tests:** `feedback`, `goal` (26 of 28 modules have tests).
 
 ---
 

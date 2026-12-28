@@ -13,6 +13,12 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Board Sprint** (2026-12-07 to 2026-12-18) — new `/board-sprint` module: free 2023 papers with step-marked answers, per-subject packs for Class 10 and 12, Razorpay checkout (Cashfree kept dormant), parent pay links, pack requests, and buying with only an email address. Prices are on the [pricing page](https://askaide.in/pricing).
+- **Automatic absence alerts** (2026-12-14) — parents linked to a child now get the absent or half-day alert in the app 15 minutes after the register is saved, with corrections and a hold when more than half a section is marked away.
+- **Announcements to named users** (2026-12-11) — up to 50 recipients by email or name.
+- **Resolved feedback notice** (2026-12-12) — a SuperAdmin can tell the sender their report was fixed.
+- **Study class** (2026-12-13) — `studyClass` is saved for students without a school; `PUT /profile/study-class`.
+- **Admin metrics** (2026-12-07 to 2026-12-10) — failed question jobs can be retried (one, or the latest few staggered), demo school count, and more engagement, feedback and user detail metrics.
 - **Feedback type, context, reply number and delete** (2026-12-04) — `POST /feedback` takes an optional `category` (`wrong_question`, `app_problem`, `hard_to_understand`, `idea`; an unknown value is stored as empty) and short `context` strings: `path`, `questionId`, `sessionId`, `version`, `device` (a summary such as "Android Chrome 126, 390x844", never a raw user agent) and `error` (a message only, no stack). `replyNumber` (a 10-digit mobile) is stored for Teacher and Principal accounts only and dropped for everyone else; a malformed one is `400 INVALID_PHONE`. The limit is now 10 an hour per signed-in user and 5 an hour per IP for guests (a class on one school network no longer shares one IP bucket). The admin inbox filters on `?category=`, the Google Sheet mirror puts the type in front of the text, and SuperAdmin can delete a message permanently with `DELETE /feedback/admin/:id` (`400` for a bad id, `404` when not found).
 - **Teacher quiz list status and counts** (2026-12-04) — `GET /quiz/teacher/:teacherId` rows carry `effectiveStatus`: a published quiz past its deadline reads `closed` (nothing is written; the stored status stays `published`). `?status=` filters on it, and the response has `counts` `{ total, draft, published, closed }` for the whole list. `GET /quiz/questions/search` no longer requires `chapterIds`: none means every chapter of the subject, and a subject with no chapters returns an empty list.
 - **Fees: student names on invoice rows** (2026-12-04) — `GET /fees/invoices` and `GET /fees/defaulters` rows carry `studentName`, `admissionNo` and `classSection`, so the fee counter shows names instead of ids.
@@ -61,6 +67,8 @@ All notable changes to this project are documented in this file.
 - **`correctAnswer` in `getPublicQuestionsBatch`** (2026-07-10) — the public questions batch response now includes `correctAnswer` (tests updated accordingly).
 
 ### Fixed
+- **Hindi and Sanskrit questions** (2026-12-07) — the duplicate check kept only Latin letters, so these questions were dropped.
+- **Campaign failures** (2026-12-07) — the failure reason is now saved.
 - **Each question text served once per session** (2026-12-04) — older generation runs left the same question stored under different ids, so one question could appear 2 to 4 times in a session. The batch endpoint now skips stems already answered in the session and repeats inside the batch. No database change.
 - **"Today" in the student dashboard is the IST day** (2026-12-04) — it used the server's UTC day, so a student answering at 2 am or 11 pm IST saw the wrong day's totals.
 - **Typed fill-in answers marked loosely** (2026-11-24) — a fill-in-the-blank answer was compared with `===`, so a different capital letter or an extra space was wrong. It now ignores letter case, spaces, a hyphen between two letters, a trailing full stop and subscript digits (`CO₂` equals `CO2`); letters and digits still have to match, and multiple choice stays exact.
@@ -98,6 +106,10 @@ All notable changes to this project are documented in this file.
 - **Study configuration ignores bad class IDs** (2026-10-04) — blank or invalid `classIds` no longer cause a 500.
 
 ### Changed
+- **Account deletion** (2026-12-08) — `DELETE /profile/delete` is now a soft delete; personal data is erased after 30 days.
+- **Email** (2026-12-08) — mail goes through Brevo when `BREVO_API_KEY` is set.
+- **Fill-in-the-blank marking** (2026-12-12) — a few listed synonyms are accepted.
+- **AI assistant replies** (2026-12-16) — a message that is not a content request returns `200` with `replyOnly` and `messageKind`.
 - **Comeback nudge replaces the daily streak push** (2026-12-04) — the 5 pm streak nudge (up to 7 pings in a row) is replaced by one `streak_reminder` at 7 pm IST on day 1, 3 and 7 since a student's last signed-in visit, and nothing after day 7. Any visit resets the count, so a returning student is never pinged. Students who signed up and never practised are included. The text depends on the case (first session, a live streak ending, a plain comeback), names the last chapter practised and, for Class 10 and 12, shows the days left to the board exams. The 5 pm job keeps gift and teacher reminders only.
 - **Leaderboards cached for 2 minutes, with indexes** (2026-11-19) — the weekly and subject leaderboards are computed once per window (`LEADERBOARD_CACHE_SEC`, default 120) and `UserAnswer` gains indexes on `{ createdAt }` and `{ subjectId, userId, questionId }`. `GET /student/get-all` is newest first, capped at `MAX_STUDENT_LIST` (default 5000) and returns plain objects, and the principal dashboards read only the progress fields they use.
 - **Backend CI** (2026-11-19) — a GitHub Actions workflow runs the Jest suite on every push and pull request to `main` and every Monday at 09:00 IST. Lint runs but does not block yet.

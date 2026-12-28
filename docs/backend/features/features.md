@@ -6,7 +6,7 @@ sidebar_position: 340
 
 # AskAide AI - Features
 
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-28
 
 ---
 
@@ -24,7 +24,7 @@ sidebar_position: 340
 - `POST /api/v1/authenticate/refresh` - Refresh the token pair (each refresh token works once, with a 2 to 60 second retry grace)
 - `POST /api/v1/authenticate/logout` - Session logout
 
-**Dependencies:** MongoDB, JWT, bcrypt, google-auth-library, SendGrid  
+**Dependencies:** MongoDB, JWT, bcrypt, google-auth-library, Brevo or SendGrid  
 **Added:** 2024-01-15 (Google sign-in, teacher self-signup and single-use refresh tokens added 2026; soft email confirmation and auth cookies 2026-11-19)
 
 ---
@@ -37,7 +37,7 @@ sidebar_position: 340
 - `POST /api/v1/profile/email/request-change` - Send a code to the new email
 - `POST /api/v1/profile/email/confirm-change` - Confirm the code and switch the email
 
-**Dependencies:** EmailChangeRequest model, SendGrid  
+**Dependencies:** EmailChangeRequest model, Brevo or SendGrid  
 **Added:** 2026-10-04
 
 ---
@@ -102,7 +102,7 @@ sidebar_position: 340
 
 ## Feedback System
 **Status:** ✅ Completed  
-**Description:** Integrated feedback collection for bugs, feature requests, and general suggestions. A message can carry a type (wrong question, app problem, hard to understand, idea) and short context that helps reproduce a problem: the page, question and session, the app version, a one-line device summary such as "Android Chrome 126, 390x844", and an error message (never a stack trace or a raw user agent). Teachers and principals may leave a 10-digit mobile number for a reply; it is stored for those two roles only, ignored for everyone else, and a malformed number is refused with `400 INVALID_PHONE`. Sending is limited to 10 an hour per signed-in user and 5 an hour per IP for guests, so a class on one school network is not blocked by a per-IP limit. A hidden honeypot field catches bots. SuperAdmin reads the inbox (filter by status, source or type), updates a message's status, and can delete a message permanently (test data, spam).  
+**Description:** Integrated feedback collection for bugs, feature requests, and general suggestions. A message can carry a type (wrong question, app problem, hard to understand, idea) and short context that helps reproduce a problem: the page, question and session, the app version, a one-line device summary such as "Android Chrome 126, 390x844", and an error message (never a stack trace or a raw user agent). Teachers and principals may leave a 10-digit mobile number for a reply; it is stored for those two roles only, ignored for everyone else, and a malformed number is refused with `400 INVALID_PHONE`. Sending is limited to 10 an hour per signed-in user and 5 an hour per IP for guests, so a class on one school network is not blocked by a per-IP limit. A hidden honeypot field catches bots. SuperAdmin reads the inbox (filter by status, source or type), updates a message's status, and can delete a message permanently (test data, spam). When marking a report resolved, a SuperAdmin may also tell the sender that it was fixed: they get one `feedback_resolved` notification in their bell (and on their phone if alerts are on), at most once per report, and only if the report has an account.  
 **Endpoints:**
 - `POST /api/v1/feedback` - Submit user feedback (public, signed-in optional)
 - `GET /api/v1/feedback/admin` - Inbox (SuperAdmin; `?status=&source=&category=`)
@@ -110,7 +110,7 @@ sidebar_position: 340
 - `DELETE /api/v1/feedback/admin/:id` - Delete a message permanently (SuperAdmin)
 
 **Dependencies:** MongoDB, Feedback model  
-**Added:** 2026-04-10 (type, context, reply number and delete: 2026-12-04)
+**Added:** 2026-04-10 (type, context, reply number and delete: 2026-12-04; resolved notice: 2026-12-12)
 
 ---
 
@@ -370,9 +370,10 @@ sidebar_position: 340
 
 ## SuperAdmin Announcements
 **Status:** ✅ Completed  
-**Description:** A SuperAdmin writes a short message (a title of up to 80 characters, a message of up to 300, and an optional link to a page inside the app) and sends it to the notification bell of every active, non-demo user with the chosen roles (Student, Teacher, Principal, Parent, NormalUser, SuperAdmin), optionally limited to one school. Each user gets their own bell row, so unread counts and the toast work like any other notification. A SuperAdmin can check how many people a message will reach before sending. Every Send click carries a unique `requestId`, so a double click or a retry returns `409 DUPLICATE_ANNOUNCEMENT` instead of sending twice. If sending stops partway the announcement is marked `failed` with the number already reached. The history lists sent announcements with read counts. Withdrawing one deletes its bell rows for everyone and keeps the record as `withdrawn`. The message goes only to accounts that exist at send time. Users see it in the bell and as a toast the next time the app is open, and phones with alerts on get it as a push right after the send (not capped, not held for quiet hours). Each announcement records how many phones the push reached (`pushedCount`). Withdrawing removes it from the bell but cannot recall a push that was already shown.  
+**Description:** A SuperAdmin writes a short message (a title of up to 80 characters, a message of up to 300, and an optional link to a page inside the app) and sends it to the notification bell of every active, non-demo user with the chosen roles (Student, Teacher, Principal, Parent, NormalUser, SuperAdmin), optionally limited to one school, or instead to up to 50 named users picked by email or name. Each user gets their own bell row, so unread counts and the toast work like any other notification. A SuperAdmin can check how many people a message will reach before sending. Every Send click carries a unique `requestId`, so a double click or a retry returns `409 DUPLICATE_ANNOUNCEMENT` instead of sending twice. If sending stops partway the announcement is marked `failed` with the number already reached. The history lists sent announcements with read counts. Withdrawing one deletes its bell rows for everyone and keeps the record as `withdrawn`. The message goes only to accounts that exist at send time. Users see it in the bell and as a toast the next time the app is open, and phones with alerts on get it as a push right after the send (not capped, not held for quiet hours). Each announcement records how many phones the push reached (`pushedCount`). Withdrawing removes it from the bell but cannot recall a push that was already shown.  
 **Endpoints:** (all SuperAdmin only)
 - `POST /api/v1/announcements/audience` - How many users a message would reach
+- `POST /api/v1/announcements/users/lookup` and `GET /api/v1/announcements/users/search` - Find named recipients by email or name
 - `POST /api/v1/announcements` - Send an announcement
 - `GET /api/v1/announcements` - Sent announcements, newest first, with read counts
 - `DELETE /api/v1/announcements/:id` - Withdraw an announcement
@@ -549,9 +550,41 @@ Both serve only the student themself (or a SuperAdmin).
 
 ---
 
+## Board Sprint Papers
+**Status:** ✅ Completed  
+**Description:** Past CBSE board question papers with step-marked model answers for Class 10 and Class 12. The 2023 paper of each subject offered is free to read without an account; the other years need a one-time purchase per subject pack (Maths Standard and Science share one pack). Current prices are on the [pricing page](https://askaide.in/pricing). Locked answers never leave the server without a purchase. Payments run through Razorpay (a Cashfree integration is kept but dormant), and an order is marked paid only after the server confirms it with the gateway, so a closed browser or a lost webhook is picked up by a job every 10 minutes. A visitor can buy with just an email address (an account is created and a set-password link is mailed; an existing email is never signed in to), and a student can create a 7-day link for a parent to pay while signed out. Students can also ask to be told about subjects not yet available.  
+**Endpoints:** `/api/v1/board-sprint/*` (papers, access, orders, payment verification and webhooks, parent pay links, requests, SuperAdmin sales and interest views; see the API definitions)
+
+**Dependencies:** BoardSprintPurchase, BoardSprintPayLink, BoardSprintOpen, BoardSprintInterest and BoardSprintRequest models, Razorpay  
+**Added:** 2026-12-07 (on sale 2026-12-12; Class 12 2026-12-13 to 2026-12-18)
+
+---
+
+## Account Deletion
+**Status:** ✅ Completed  
+**Description:** Deleting an account signs it out everywhere, frees its email and username, and keeps the data for 30 days so support can restore it. After that a daily job erases the personal data (answers, sessions, progress, notifications, feedback and similar) and anonymises the user record; payment and school records are kept. Demo and SuperAdmin accounts cannot be deleted this way (`403 ACCOUNT_PROTECTED`).  
+**Endpoints:**
+- `DELETE /api/v1/profile/delete` - Delete the signed-in account
+
+**Dependencies:** User model, node-cron  
+**Added:** 2026-12-08
+
+---
+
+## Study Class
+**Status:** ✅ Completed  
+**Description:** For a student without a school, the server remembers the class they practise (the one practised most in their last 10 sessions) so the app can show the right board papers and countdown. Before the first session, the class picked in the first-run wizard is saved. It does not restrict what the student can practise.  
+**Endpoints:**
+- `PUT /api/v1/profile/study-class` - Save the wizard's class (Class 6 to 12)
+
+**Dependencies:** User and Session models  
+**Added:** 2026-12-13
+
+---
+
 ## Attendance Registers
 **Status:** ✅ Completed  
-**Description:** Daily attendance per section (present, absent, half day, leave) with an optional period register, and staff attendance with leave types. A teacher can submit a register up to 2 days late; a locked register can be edited only by the principal, with a reason. The principal's monthly and absentee views and an audit of sections that are almost always all-present are included. Marking a child absent or half day queues a parent message in Hindi (in Devanagari script) and in English that names the child. The attendance screen lists the day's messages with the parent's number, and the office sends them from its own phone through a `wa.me` link and marks them sent; there is no paid messaging and nothing is sent by the server. Who may write a register: the principal always; the section's class teacher always; once a class teacher is set only they mark the day's attendance, and period attendance also admits a teacher in the section's live timetable or that day's substitute. A refused write returns `403 NOT_SECTION_TEACHER` naming who can. A section with nothing assigned stays open to every teacher of the school.  
+**Description:** Daily attendance per section (present, absent, half day, leave) with an optional period register, and staff attendance with leave types. A teacher can submit a register up to 2 days late; a locked register can be edited only by the principal, with a reason. The principal's monthly and absentee views and an audit of sections that are almost always all-present are included. Marking a child absent or half day queues a parent message in Hindi (in Devanagari script) and in English that names the child. About 15 minutes later the alert is sent in the app to every parent account linked to the child (bell and phone push, checked every 5 minutes, never between 9:30 pm and 7 am IST). A child with no parent in the app stays on the day's list, and the office sends that message from its own phone through a `wa.me` link and marks it sent; there is no paid messaging. Correcting the register to present or leave cancels an unsent alert, or sends parents a correction if it already went out in the app. If more than half a section is marked away (at least 4 students), the alerts are held until a teacher or the principal releases or discards them. Who may write a register: the principal always; the section's class teacher always; once a class teacher is set only they mark the day's attendance, and period attendance also admits a teacher in the section's live timetable or that day's substitute. A refused write returns `403 NOT_SECTION_TEACHER` naming who can. A section with nothing assigned stays open to every teacher of the school.  
 **Endpoints:**
 - `GET /api/v1/attendance/roster` - Students in a section
 - `POST /api/v1/attendance/days/mark` and `GET /api/v1/attendance/days` - Mark and read a section's day
@@ -560,11 +593,12 @@ Both serve only the student themself (or a SuperAdmin).
 - `GET /api/v1/attendance/monthly` and `GET /api/v1/attendance/absentees` - Reports
 - `GET /api/v1/attendance/absentee-alerts` - The day's parent messages (both languages, parent's number, sent or pending)
 - `POST /api/v1/attendance/absentee-alerts/:id/sent` - Mark a message as sent
+- `POST /api/v1/attendance/absentee-alerts/held` - Release or discard held alerts
 - `POST /api/v1/attendance/staff/mark` and `POST /api/v1/attendance/staff/:id/regularize` - Staff attendance
 - `GET /api/v1/attendance/settings` and `PUT /api/v1/attendance/settings` - Working days, holidays, period tracking
 
-**Dependencies:** AttendanceDay, AttendancePeriod, StaffAttendance, AbsenteeEvent, SchoolSettings models  
-**Added:** 2026-10-11
+**Dependencies:** AttendanceDay, AttendancePeriod, StaffAttendance, AbsenteeEvent, SchoolSettings, ParentStudent, Notification models  
+**Added:** 2026-10-11 (automatic in-app alerts: 2026-12-14)
 
 ---
 

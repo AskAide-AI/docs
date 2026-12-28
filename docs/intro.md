@@ -41,11 +41,12 @@ Each section covers:
 - **Students:** chapter-wise AI-generated practice (Classes 6–12) with explanations, topic mastery tracking, quizzes, streaks, badges and a weekly leaderboard
 - **Challenge a friend:** turn a finished practice session into a link friends can play without an account
 - **Refer & Earn:** invite friends; when a friend answers 3 questions, both get a free practice paper and a streak shield
-- **Notifications:** an in-app bell for challenge plays, friends joining, gifts, badges and class activity
+- **Notifications:** an in-app bell for challenge plays, friends joining, gifts, badges, class activity, fixed reports and absence alerts to parents
+- **Board Sprint:** step-marked answers to CBSE Class 10 and 12 board papers that students mark themselves against; the 2023 papers are free ([pricing](https://askaide.in/pricing) for the rest)
 - **Teachers:** free self-signup (email or Google), class join links, class dashboards, quizzes, question papers and an AI assistant
-- **Schools:** School Ops for principals and teachers (fees, attendance with WhatsApp absence messages, timetable, gradebook, transfer certificates, student import, year-end promotion and CSV exports)
+- **Schools:** School Ops for principals and teachers (fees, attendance with automatic absence alerts to parents (app, or WhatsApp), timetable, gradebook, transfer certificates, student import, year-end promotion and CSV exports)
 - **Principals, parents and admins:** school-level dashboards, linked children's progress, curriculum and chapter PDF management
-- **Free for everyone:** CBSE previous-year papers for Class 10 and 12 with marking schemes, a free paper generator and Try Now practice, all without signup
+- **Free for everyone:** CBSE previous-year papers for Class 10 and 12 with marking schemes, sample papers, syllabus and date-sheet pages, a free paper generator and Try Now practice, all without signup
 - **Everyone:** edit your name and change your sign-in email with a confirmation code
 
 For the details, see the [End-User Guide](/docs/reference/user-guide) and the [API Reference](/docs/reference/api-reference).

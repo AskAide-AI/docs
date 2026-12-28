@@ -304,7 +304,7 @@ All API calls now flow through a centralized axios instance with:
 ### ⚠️ Needs Improvement
 1. SuperAdmin preview of teacher analytics still renders mock data (`src/mocks/teacherData.js`)
 2. TypeScript migration (files are .jsx, not .tsx)
-3. More comprehensive test coverage (129 Vitest files and 1,460 tests today, run in CI on every push)
+3. More comprehensive test coverage (177 Vitest files and 1,985 tests today, run in CI on every push)
 
 ### 📊 Technical Debt Addressed
 - ✅ Env vars now use `import.meta.env` (Vite compatible)

@@ -94,6 +94,11 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 2.  **Come back**: A card, "Done with the paper?", offers a 10-question check across five chapters. No account is needed.
 3.  **See the weak chapters**: The result scores each chapter and names the weakest. Sign in with Google to practise it; the new account's first session opens on that chapter.
 
+#### **Workflow: Check a Board Paper (Board Sprint)**
+1.  **Open**: From a CBSE past-paper page or **/board-sprint**, pick a subject's free 2023 paper.
+2.  **Mark yourself**: Read the model answer and tick the steps you wrote; the score adds up on that device.
+3.  **More years**: Later years are paid ([pricing](https://askaide.in/pricing/)). A student can buy directly or send a parent a payment link on WhatsApp.
+
 #### **Workflow 2: Review Progress**
 1.  **Navigate**: Go to the **Progress** tab (`/progress`).
 2.  **Overview**: View "Subject Cards" showing overall coverage and mastery.
@@ -165,13 +170,13 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 #### **Workflow 4: Send an Announcement**
 1.  **Navigate**: Open **Admin Panel > Announcements**.
 2.  **Write**: Add a title, a short message and, if you like, a page inside AskAide to open when tapped.
-3.  **Choose**: Pick the groups and, if needed, one school. The page shows how many users it goes to.
+3.  **Choose**: Pick the groups and, if needed, one school, or specific people by email or name. The page shows how many users it goes to.
 4.  **Send**: Review the preview and confirm. It appears in each user's bell and as a pop-up the next time they open AskAide. You can withdraw it later.
 
 #### **Workflow 5: Read Feedback**
 1.  **Navigate**: Open **Admin Panel > Feedback**.
 2.  **Read**: Each card shows the type, the page or question, the device and app build. Filter by status; reply on WhatsApp when the sender left a number.
-3.  **Clean up**: **Delete** removes a message after a confirm dialog.
+3.  **Clean up**: **Delete** removes a message after a confirm dialog. When resolving a report you can tell the person it was fixed.
 
 ---
 
@@ -237,7 +242,7 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 
 #### **Workflow 5: Message Parents of Absent Children**
 1.  **Navigate**: Open **School Ops > Attendance > Parent messages** after the register is marked.
-2.  **Send**: Tap **WhatsApp (हिंदी)** or **WhatsApp (English)** beside a child. WhatsApp opens with the message written; press send from your own phone, then tap **Mark sent**.
+2.  **Send**: Tap **WhatsApp (हिंदी)** or **WhatsApp (English)** beside a child. WhatsApp opens with the message written; press send from your own phone, then tap **Mark sent**. Linked parents also get the alert in the app automatically; if more than half a class is absent, confirm or discard the held alerts first.
 3.  **Class teachers**: Under **Attendance > Class teachers**, pick one teacher per section ("Not set" leaves it open to every teacher).
 
 #### **Workflow 6: Set Up the School Year and Promote**

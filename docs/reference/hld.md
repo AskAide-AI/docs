@@ -41,7 +41,8 @@ flowchart LR
     SA --> AA
     AA --> LLM["LLM provider: OpenRouter, OpenAI, Gemini or Anthropic"]
     AA --> EMB["Embedding providers: Ollama, external HTTP, OpenAI, Google"]
-    AA --> SG["SendGrid: transactional and campaign email"]
+    AA --> SG["Brevo or SendGrid: transactional and campaign email"]
+    AA --> PAY["Razorpay (Cashfree kept unused): Board Sprint payments"]
     AA --> GO["Google: Sign-In, Sheets"]
     AA --> OBS["Grafana Cloud Loki: logs"]
     AA --> AN["Microsoft Clarity, Rybbit: web analytics"]
@@ -55,7 +56,7 @@ Roles are the Backend's `accountType` values (`src/shared/middleware/auth.js`). 
 |---|---|
 | Student (and `NormalUser`) | Chapter-wise practice sessions, quizzes, streaks, badges, daily challenges, weekly leaderboard, AI learning insights, challenge-a-friend links, Refer & Earn, joining a teacher's class by link, notification bell |
 | Teacher | Self-signup (email or Google), class join links, class dashboards, quizzes, question papers, AI assistant for quizzes, worksheets, notes and assignments, notification bell |
-| Principal | School, section and teacher management for their own school, school-level dashboards, school operations: attendance with class teachers and WhatsApp absence alerts, fees, timetable, gradebook, student import and records, year-end promotion, fee-ledger and UDISE+ CSV exports |
+| Principal | School, section and teacher management for their own school, school-level dashboards, school operations: attendance with class teachers and absence alerts to parents (app, or WhatsApp), fees, timetable, gradebook, student import and records, year-end promotion, fee-ledger and UDISE+ CSV exports |
 | Parent | Linked children's progress and the child's school view (attendance, fee receipts, report cards, notices) |
 | SuperAdmin | Curriculum and chapter PDF ingestion, user approval, feedback moderation, campaigns, platform metrics, live LLM selection (AI System tab) |
 
@@ -70,7 +71,8 @@ Visitors who are not signed in can use the public pages and Try Now, play a frie
 | Qdrant (Qdrant Cloud per code comments) | AI Service | Vector store for chapter chunks | Ingestion, generation and AI assistant fail |
 | MongoDB (Atlas per code comments) | Backend, AI Service | System of record | Platform down; Backend `/health` returns 503 |
 | Redis (optional) | AI Service, Backend | AI Service: teacher-assistant clarification sessions. Backend: the AI insight cache and daily AI-limit counters | AI Service falls back to an in-process dictionary; the Backend falls back to process memory (per instance) |
-| SendGrid (HTTPS API, not SMTP) | Backend | OTP, password reset, email-change codes, challenge and referral emails, campaign email | Signup verification, resets and email changes fail; in-app notifications still work |
+| Brevo or SendGrid (HTTPS API, not SMTP; Brevo when `BREVO_API_KEY` is set) | Backend | OTP, password reset, email-change codes, challenge and referral emails, receipts, campaign email | Signup verification, resets and email changes fail; in-app notifications still work |
+| Razorpay (a Cashfree integration is kept but not used) | Frontend (checkout), Backend | Board Sprint purchases; the Backend verifies every payment with the gateway before opening papers | No new purchases; free papers and existing purchases keep working |
 | Google Identity | Frontend, Backend | Google Sign-In; Backend verifies the ID token | Google login unavailable; email login unaffected |
 | Google Sheets | Backend | Best-effort mirror of feedback submissions | None for users; mirror skipped |
 | Grafana Cloud Loki (optional) | Backend, AI Service | Centralised logs | Logs stay local only |
@@ -98,7 +100,9 @@ flowchart TB
     AI --> QD[("Qdrant")]
     AI -.-> RD[("Redis, optional")]
     AI --> PROV["LLM and embedding providers"]
-    BE --> SG["SendGrid"]
+    BE --> SG["Brevo / SendGrid"]
+    FE -.-> PAY["Razorpay checkout"]
+    BE --> PAY
     BE --> GG["Google OAuth and Sheets"]
     BE -.-> LK["Grafana Loki"]
     AI -.-> LK
@@ -109,7 +113,7 @@ flowchart TB
 | Container | Technology | Responsibility | State it holds |
 |---|---|---|---|
 | Frontend | React 18.3, Vite 5.4, React Router 7, Redux Toolkit 2, Tailwind 3, axios, `vite-prerender-plugin`, `vite-plugin-pwa` | UI for all roles, client routing, SEO pages, answer buffering, polling for generated questions | Tokens and retry queues in `localStorage`, service-worker caches |
-| Backend | Node.js 18+ (ESM), Express 4.21, Mongoose 8.13, Joi, jsonwebtoken, node-cron, Winston, SendGrid SDK, puppeteer-core | Auth, roles, all REST APIs, business rules, question bank and generation jobs, sessions, mastery, quizzes, referrals and challenges, teacher class links, in-app notifications, feedback, campaigns, PDF rendering, scheduled jobs, AI orchestration | MongoDB (42 models); per-process caches and rate-limit counters |
+| Backend | Node.js 18+ (ESM), Express 4.21, Mongoose 8.13, Joi, jsonwebtoken, node-cron, Winston, Brevo HTTPS API / SendGrid SDK, puppeteer-core | Auth, roles, all REST APIs, business rules, question bank and generation jobs, sessions, mastery, quizzes, referrals and challenges, teacher class links, in-app notifications, feedback, campaigns, PDF rendering, scheduled jobs, AI orchestration | MongoDB (74 models); per-process caches and rate-limit counters |
 | AI Service | Python 3.11, FastAPI on uvicorn, Qdrant client, pymongo, Redis client, structlog, pypdfium2 | PDF ingestion (chunk, summarise, extract topics, embed), RAG retrieval, question generation, learning insights, teacher AI assistant | Qdrant vectors; a few MongoDB collections; in-memory upload task registry |
 
 ## 4. Deployment view
@@ -404,7 +408,7 @@ A teacher creates a link for a class + subject (+ section) with `POST /teacher-c
 
 ### 8.4 Performance
 
-- **Frontend:** about 500 prerendered public routes, every route lazy-loaded, vendor chunks split (react, redux, ui), `jspdf` loaded on demand, service-worker caching (static assets precached; API network-first with a 10 s timeout and 24 h retention; images cache-first for 30 days).
+- **Frontend:** several hundred prerendered public routes, every route lazy-loaded, vendor chunks split (react, redux, ui), `jspdf` loaded on demand, service-worker caching (static assets precached; API network-first with a 10 s timeout and 24 h retention; images cache-first for 30 days).
 - **Backend:** question prefetch hides generation latency; a 5-minute in-memory cache for the study hierarchy; MongoDB reads from secondaries.
 - **AI Service:** heavy clients are lazy singletons, chunking is streamed, summarisation runs up to 4 windows in parallel per upload, and at most 5 ingestions run at once to fit in 512 MB.
 
@@ -422,7 +426,13 @@ All Backend jobs are `node-cron` schedules started when `index.js` imports them,
 | Achievement sweep (`supporting/jobs/achievementScheduler.js`) | Daily 11:35 (server time) | Re-checks every user's badges as a safety net for the real-time badge check |
 | Daily notifications (`notification/jobs/notificationScheduler.js`) | Daily 17:00 IST (`Asia/Kolkata`), plus a student comeback nudge at 19:00 IST | At 17:00: sends one gift reminder to each referred friend who joined 1–7 days ago and is still short of 3 answers (settling the gift instead if they already reached it), and one-time class report / certificate notifications to teachers whose class links reached them. At 19:00: a student who has been away gets one nudge on day 1, 3 and 7 since their last visit, and none after that until they return |
 
-Notifications from user actions (challenge plays, friends joining, gifts, badges, class joins) are written immediately, not by a job. Notifications appear in the in-app bell, which polls for the unread count.
+Other scheduled jobs:
+
+- **Absence alerts:** every 5 minutes between 7 am and 10 pm IST, sends today's absent / half-day alerts that are 15 minutes old to linked parents (bell and push); more than half a section absent holds them for confirmation
+- **Account purge:** daily at 3 am IST, erases personal data of accounts deleted more than 30 days ago
+- **Board Sprint reconcile:** every 10 minutes, settles open payment orders and retries failed receipt emails
+
+Notifications from user actions (challenge plays, friends joining, gifts, badges, class joins, resolved reports) are written immediately, not by a job. Notifications appear in the in-app bell, which polls for the unread count.
 
 ## 9. Scalability and capacity
 
@@ -454,7 +464,8 @@ Each service runs as a **single instance with a single process**, and both backe
 | AI framework | FastAPI with custom RAG pipeline (no orchestration framework) |
 | LLM | One live provider/model at a time: OpenRouter (env default), OpenAI, Gemini or Anthropic; switchable at runtime from /admin → AI System |
 | Embeddings | Ordered fallback over Ollama, external HTTP endpoint, OpenAI, Google |
-| Email | SendGrid HTTPS API |
+| Email | Brevo HTTPS API (SendGrid as fallback) |
+| Payments | Razorpay |
 | Background work | node-cron and in-process promises (Backend); asyncio tasks and threads (AI Service) |
 | Logging | Winston and structlog, optional Grafana Cloud Loki |
 | Hosting | Cloudflare Pages (Frontend), Render (Backend, AI Service), managed MongoDB and Qdrant |

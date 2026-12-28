@@ -53,6 +53,10 @@ goes back to `starting`.
 
 ---
 
+Before saving, questions are compared with the stored ones on a normalised form of their text. The form keeps Latin and Devanagari letters and digits, so Hindi and Sanskrit questions are compared correctly. A SuperAdmin can retry failed generation jobs from the admin overview (`POST /admin/metrics/question-jobs/:id/retry` or `.../retry-failed`).
+
+---
+
 ## 2. Backend state machine (`_handleNoQuestions`)
 
 When a session has no unanswered questions left:

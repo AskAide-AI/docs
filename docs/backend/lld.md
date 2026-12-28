@@ -6,7 +6,7 @@ sidebar_position: 310
 
 # Backend — Low-Level Design
 
-> **Verified against:** `Backend` @ `bf8e7df` (main), 2026-09-26; updated for changes through `9934c80`, 2026-10-10. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md), [Database Schema](./reference/database-schema.md).
+> **Verified against:** `Backend` @ `bf8e7df` (main), 2026-09-26; updated for changes through `9934c80`, 2026-10-10, and for Board Sprint, account deletion and the new background jobs through `68918d9`, 2026-12-28. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md), [Database Schema](./reference/database-schema.md).
 
 All paths in this document are relative to the Backend repository root. Numbers (timeouts, limits, defaults) are taken from the code at the commit above.
 
@@ -24,7 +24,7 @@ The Backend is the only server the browser talks to. The Frontend never calls th
 | Learning analytics | Topic mastery scoring, streaks, badges, dashboards for students, teachers, parents, principals and SuperAdmin | `src/modules/progress/`, `teacher/`, `parent/`, `principal/`, `supporting/` |
 | Growth and notifications | Invite codes and two-sided rewards, challenge-a-friend links, teacher class join links, in-app notification bell | `src/modules/referral/`, `challenge/`, `teacher/`, `notification/` |
 | Document rendering | Headless Chromium (`puppeteer-core` + `@sparticuz/chromium`) for question-paper PDFs, session share-card PNGs, AI-assistant PDF export | `questionPaper.service.js`, `shareCard.service.js`, `ai-assistant.service.js` |
-| Email | Transactional (OTP, reset, password change, email change), activity emails (challenge plays, referral rewards) and broadcast campaigns over the SendGrid HTTPS API | `src/shared/utils/mailSender.js`, `src/modules/campaign/` |
+| Email | Transactional (OTP, reset, password change, email change), activity emails (challenge plays, referral rewards) and broadcast campaigns over the Brevo HTTPS API when `BREVO_API_KEY` is set, otherwise SendGrid | `src/shared/utils/mailSender.js`, `src/modules/campaign/` |
 | Background work | In-process cron jobs, fire-and-forget generation tasks, per-user progress updates, campaign sends | `index.js`, `src/shared/jobs/`, `src/modules/supporting/jobs/`, `src/modules/notification/jobs/` |
 
 Out of scope for the Backend: embeddings, vector search, LLM calls and conversation storage for the AI assistant (AI Service); UI and client-side orchestration (Frontend). Uploaded chapter PDFs are **not stored** by the Backend: they are held in memory and forwarded to the AI Service.
@@ -73,7 +73,7 @@ Backend/
 │   ├── index.js                # /api  -> /v1
 │   └── v1/index.js             # mounts all module routers (44 base paths)
 ├── src/
-│   ├── modules/<name>/         # 19 feature modules
+│   ├── modules/<name>/         # feature modules
 │   │   ├── routes/             # express.Router + middleware chain + Swagger JSDoc
 │   │   ├── controllers/        # thin HTTP handlers (asyncHandler)
 │   │   ├── services/           # business logic, singleton class instances
@@ -99,7 +99,7 @@ Backend/
 | `routes/v1/index.js` | Single place where every module router is mounted under `/api/v1` |
 | `src/modules/*` | Feature modules (see section 5) |
 | `src/shared/middleware/` | `auth`, `optionalAuth`, role guards, `validate`, `apiLogger`, `AppError`, `asyncHandler`, `errorHandler`, `notFoundHandler` |
-| `src/shared/utils/` | `logger.js` (Winston), `mailSender.js` (SendGrid), `requestContext.js` (AsyncLocalStorage, `correlationHeaders`, `fetchWithTimeout`, `proxyAiService`), `apiLogBuffer.js`, `access.js` (`canAccessUser`), `responseHandler.js` (`sendSuccess`, `sendError`), `unsubscribeToken.js`, `googleSheets.js`, `whatsapp.js` (mock), `cache.js` (Redis, see 6.5), `validation.js`, `ensureIndexes.js` (startup index build), `activityTracker.js` (daily-active rows) |
+| `src/shared/utils/` | `logger.js` (Winston), `mailSender.js` (Brevo or SendGrid), `requestContext.js` (AsyncLocalStorage, `correlationHeaders`, `fetchWithTimeout`, `proxyAiService`), `apiLogBuffer.js`, `access.js` (`canAccessUser`), `responseHandler.js` (`sendSuccess`, `sendError`), `unsubscribeToken.js`, `googleSheets.js`, `whatsapp.js` (mock), `cache.js` (Redis, see 6.5), `validation.js`, `ensureIndexes.js` (startup index build), `activityTracker.js` (daily-active rows) |
 | `src/shared/models/` | Cross-cutting `User`, `Profile`, `OTP`, `UserActivityDay` |
 
 **Module pattern** (`routes → controllers → services → models`):
@@ -359,6 +359,16 @@ Nineteen modules live under `src/modules/`. Base paths are relative to `/api/v1`
 | Key functions | `campaign.service.js`: `createCampaign`, `listCampaigns`, `getCampaignById`, `updateCampaign`, `sendCampaign` (batches of 50, 300 ms pause), `unsubscribeByToken`, `deleteCampaign` |
 | Models owned | `Campaign` |
 | Collaborators | `User`, `mailSender`, `unsubscribeToken.js`, `campaignTemplate.js` |
+
+### 5.20 board-sprint
+
+| Aspect | Detail |
+|---|---|
+| Responsibility | Board paper answers, purchases, parent pay links, interest and pack requests |
+| Base path | `/board-sprint` (free papers, guest buy, pay links and webhooks are public) |
+| Key parts | `services/purchase/` (checkout, gateway adapter, settle, webhook, reconcile, parent pay, receipt), `razorpay.client.js`, `cashfree.client.js` |
+| Models owned | `BoardSprintPurchase`, `BoardSprintPayLink`, `BoardSprintOpen`, `BoardSprintInterest`, `BoardSprintRequest` |
+| Collaborators | `User`, `auth.service.js` (quick account), `mailSender` |
 
 ## 6. Data design
 
@@ -662,7 +672,7 @@ All of these are built by `ensureIndexes()` at startup. It only creates missing 
 
 - TTL expiry: `OTP` (5 min), `RefreshToken` (at `expiresAt`), `EmailChangeRequest` (at `expiresAt`, 10 min after the request), `ApiLog` (30 days), `Notification` (60 days after `lastAt`).
 - Deleting chapters removes `Chapter` and `ChapterTopics` rows and asks the AI Service to delete vectors; `Question`, `QuestionGenerationJob` and `StudentTopicProgress` rows for those chapters are not deleted (`deleteChapters`).
-- Deleting an account removes only `User` and `Profile` (`user.service.js` `deleteAccount`).
+- Deleting an account is a soft delete (`user.service.js` `deleteAccount`); a daily job erases personal data 30 days later (`accountPurge.service.js`) and keeps payment and school records.
 - Draft quizzes are hard-deleted with their `QuizQuestion` rows; closed quizzes, and published quizzes whose deadline has passed (or with force), are soft-deleted (`isDeleted`, `deletedAt`).
 
 ## 7. API design
@@ -729,7 +739,7 @@ sequenceDiagram
     participant FE as Frontend
     participant BE as Backend
     participant DB as MongoDB
-    participant SG as SendGrid
+    participant SG as Email provider
     FE->>BE: POST /authenticate/sendotp (email)
     BE->>DB: OTP.create (6-digit code)
     DB-->>BE: pre-save hook runs
@@ -1095,7 +1105,7 @@ sequenceDiagram
 | Attribution window | Account created less than 24 h ago; one referrer per user, first wins | `NEW_ACCOUNT_WINDOW_MS`, `attributeSignup` |
 | Monthly cap | 10 rewarded friends per referrer per calendar month (UTC); the friend is rewarded either way | `MONTHLY_REWARD_CAP` |
 | Self-healing | Opening the referral screen re-checks the user and up to 5 of their friends who joined in the last 14 days, then returns fresh credit counts | `getReferralData` |
-| Reminder | One `gift_reminder` notification per friend still short of 10 answers, 20 h to 7 days after joining (5 pm IST job) | `notificationScheduler.js` |
+| Reminder | One `gift_reminder` notification per friend still short of 3 answers, 20 h to 7 days after joining (5 pm IST job) | `notificationScheduler.js` |
 | Milestone badges | Squad Starter, Squad Leader, Class Captain at 1, 3, 5 activated friends | `badge.service.js` |
 
 ### 8.9 Challenge a friend: create, play, claim
@@ -1208,7 +1218,9 @@ Environment is loaded with `dotenv` (`config/server.config.js` and several modul
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Phone push (web push). Push is off unless all three are set. Never rotate the keys: subscribed phones are tied to the public key | `push.service.js` |
 | `AI_ENDPOINT` | AI Service base URL (no path) | content, questions, progress, ai-assistant, supporting (`llmSystem.service.js`), `index.js` |
 | `AI_SERVICE_API_KEY` | Sent as `x-api-key` | `requestContext.js` |
-| `SENDGRID_API_KEY`, `EMAIL` | SendGrid API key and verified sender address | `mailSender.js` |
+| `BREVO_API_KEY`, `SENDGRID_API_KEY`, `EMAIL` | Mail goes through Brevo when its key is set, otherwise SendGrid; `EMAIL` is the verified sender | `mailSender.js` |
+| `PAYMENT_GATEWAY`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_ENV` | Board Sprint payment gateway | `board-sprint/services/` |
+| `BOARD_SPRINT_ON_SALE`, `BOARD_SPRINT_QUICK_BUY` | Selling switch; `off` disables buying with just an email | `board-sprint`, `auth.service.js` |
 | `FRONTEND_URL` | Base for password-reset links (default local dev URL) and for invite links, challenge links and email buttons (default: the production site) | `auth.service.js`, `referral.service.js`, `challenge.service.js` |
 | `BACKEND_URL` | Keep-alive target and unsubscribe-link base (falls back to a hard-coded production URL) | `keepAlive.js`, `unsubscribeToken.js` |
 | `QUESTION_*` (10 variables) | Question-generation tuning (table in 8.3) | `questions.service.js` |
@@ -1224,7 +1236,7 @@ Environment is loaded with `dotenv` (`config/server.config.js` and several modul
 | `CORS_ORIGINS` | Extra allowed browser origins, comma-separated | `corsAllowlist.js` |
 | `MAX_STUDENT_LIST` | Cap on `GET /student/get-all` (default 5000) | `user.service.js` |
 
-`.env.example` also lists variables no code reads (`RAZORPAY_*`, `CLOUD_NAME`, `API_KEY`, `API_SECRET`, `MONGODB_URL`, `GOOGLE_CLIENT_SECRET`; `FOLDER_NAME` appears only in commented-out code).
+`.env.example` also lists variables no code reads (`CLOUD_NAME`, `API_KEY`, `API_SECRET`, `MONGODB_URL`, `GOOGLE_CLIENT_SECRET`; `FOLDER_NAME` appears only in commented-out code).
 
 ### 10.2 Authentication and authorization
 
@@ -1300,9 +1312,9 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | `playLimiter` | 10 min | 20 | `POST /challenges/:code/attempts` | `challenge/routes/challenge.routes.js` |
 | `joinViewLimiter` | 10 min | 120 | `GET /teacher-classes/join/:code` | `teacher/routes/teacherClass.routes.js` |
 
-### 10.6 Email via SendGrid
+### 10.6 Email
 
-- `mailSender(email, title, body, options)` calls `@sendgrid/mail` `send()` with `from: EMAIL` and optional custom headers (`src/shared/utils/mailSender.js`). SMTP is not used.
+- `mailSender(email, title, body, options)` sends from `EMAIL` with optional custom headers over HTTPS: through Brevo (10 s timeout) when `BREVO_API_KEY` is set, otherwise through `@sendgrid/mail` (`src/shared/utils/mailSender.js`). SMTP is not used.
 - Transactional mail: OTP (sent in the `OTP` pre-save hook, awaited, so a send failure fails `/sendotp`), password reset link (awaited), password-change confirmation (fire-and-forget), email-change code to the new address and a notice to the old one.
 - Activity mail (skipped for users with `emailOptOut`): the challenge owner for each of the first 10 plays, and the inviter when a friend's referral gift unlocks. Both use `notificationTemplate.js`; failures are only logged.
 - Broadcast mail: campaigns (5.19) exclude users with `active: false` or `emailOptOut: true`, send in batches of 50 with `Promise.allSettled` and a 300 ms pause, and add `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers.
@@ -1324,7 +1336,7 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | Public play and join pages | Challenge questions are served without answers and scored on the server; class join pages show no student names; both are IP rate limited |
 | Uploads | PDF MIME filter and 50 MB limit, memory storage, never written to disk |
 | Log hygiene | Sensitive keys masked, bodies truncated, ApiLog TTL 30 days |
-| Spam controls | Honeypot field and a limiter on public feedback (10 an hour per signed-in user, 5 an hour per IP for guests); referral rewards only after 10 answers, only for accounts under 24 h old, capped at 10 per referrer per month; challenge owner emails capped at 10 |
+| Spam controls | Honeypot field and a limiter on public feedback (10 an hour per signed-in user, 5 an hour per IP for guests); referral rewards only after 3 answers, only for accounts under 24 h old, capped at 10 per referrer per month; challenge owner emails capped at 10 |
 | AI Service auth | Shared `x-api-key` on calls built with `correlationHeaders()` |
 
 ### 10.8 Server-side rendering (PDF/PNG)
@@ -1336,25 +1348,28 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | Job | Trigger | Defined in | What it does |
 |---|---|---|---|
 | Achievement sweep | `node-cron` `35 11 * * *` (server local time, no `timezone` option) | `src/modules/supporting/jobs/achievementScheduler.js` | Loads every user ID and runs `badgeService.checkAndAwardBadges` sequentially as a safety net for `POST /badges/check` |
-| Daily notifications | `node-cron` `0 17 * * *` with `timezone: 'Asia/Kolkata'` (5 pm IST) | `src/modules/notification/jobs/notificationScheduler.js` | `sendGiftReminders`: one `gift_reminder` per invited friend who joined 20 h to 7 days ago and is still short of 10 answers (settles the gift instead if they already qualify). `sendTeacherMilestones`: one-time `class_milestone` notifications for unlocked class reports and certificates |
+| Daily notifications | `node-cron` `0 17 * * *` with `timezone: 'Asia/Kolkata'` (5 pm IST) | `src/modules/notification/jobs/notificationScheduler.js` | `sendGiftReminders`: one `gift_reminder` per invited friend who joined 20 h to 7 days ago and is still short of 3 answers (settles the gift instead if they already qualify). `sendTeacherMilestones`: one-time `class_milestone` notifications for unlocked class reports and certificates |
 | Keep-alive | `node-cron` `*/14 * * * *` | `src/shared/jobs/keepAlive.js` | `GET` the Backend's own `/ping` via `node-fetch` so the host does not idle; results ignored |
+| Absence alerts | `node-cron`, every 5 minutes, 7 am to 10 pm IST | `src/modules/attendance/jobs/absenceAlertScheduler.js` | Sends due parent alerts in the app, each claimed once |
+| Account erasure | `node-cron` `0 3 * * *` IST | `src/modules/user/jobs/accountPurgeScheduler.js` | Erases accounts deleted more than 30 days ago |
+| Board Sprint reconcile | `node-cron` `*/10 * * * *` | `src/modules/board-sprint/jobs/purchaseReconcile.js` | Settles open orders with the gateway and retries receipt emails |
 | Question generation | Poll with an empty pool, prefetch threshold, admin trigger, or upload pre-warm | `questions.service.js` | Fire-and-forget promise per (chapter, type, difficulty) job; state in `QuestionGenerationJob` |
 | Post-answer updates | After each `POST /user-answers/batch` | `progress.service.js` `_queueProgressUpdate` | Per-user promise chain: `applyAnswersToProgress`, `streakService.recordPractice`, `referralService.checkActivation` |
 | Post-session update | `setImmediate` after `PATCH /sessions/:id/end` | `progress.service.js` | `streakService.recordPractice` |
 | Notifications, owner emails | Fire-and-forget calls from challenge, referral, badge and class-link code | `notification.service.js`, `challenge.service.js`, `referral.service.js` | Never awaited by the request; failures are logged |
 | Activity tracking | Every request that passes `auth` (throttled) | `src/shared/utils/activityTracker.js` | Upsert `UserActivityDay`, set `User.lastActiveAt`; throttle state is an in-memory map (capped at 50,000 users, then cleared) |
-| Campaign send | `POST /campaign/:id/send` returns immediately | `campaign.controller.js`, `campaign.service.js` | Batched SendGrid sends, status `sending` then `sent` or `failed` |
+| Campaign send | `POST /campaign/:id/send` returns immediately | `campaign.controller.js`, `campaign.service.js` | Batched email sends, status `sending` then `sent` or `failed` |
 | ApiLog flush | 2 s timer (unref'd) or 50 buffered entries; also on SIGTERM/SIGINT | `src/shared/utils/apiLogBuffer.js` | `ApiLog.insertMany` |
 | Startup work | After `app.listen` and the DB connection | `index.js` | `ensureIndexes()` (background), study-hierarchy cache pre-warm, AI Service `/ping` |
 
-All three cron jobs start through side-effect imports at the top of `index.js`. There is no job queue or distributed lock; every running instance schedules its own copy.
+The cron jobs start through side-effect imports at the top of `index.js`. There is no job queue or distributed lock; every running instance schedules its own copy.
 
 ## 12. Testing
 
 | Item | Detail |
 |---|---|
 | Framework | Jest 30 in native ESM mode (`NODE_OPTIONS=--experimental-vm-modules`); no Jest config file at the repo root (defaults) |
-| Layout | `src/modules/<module>/tests/*.test.js`: 52 files across 22 modules covering `auth` (3: service, refresh rotation, activity tracker), attendance, fees, gradebook and timetable, challenge, content (2: service, school-only classes), demo-school (2: service, users), notices, notifications (2: service, scheduler), onboarding (8), parent (4: dashboard routes, dashboard service, parent logins, student links), principal (2: account, dashboards), progress (2: service, user-data routes), question-paper, questions (3: service, bulk generation, demo guard), quiz (4: service, controller, homework service, homework routes), referral, school (2: service, document context), supporting (3: shared service, LLM service, LLM validator), teacher (5: service, class links, dashboard routes, cross-school routes, principal scope), user; roughly 830 `it`/`test` cases (grep count) |
+| Layout | `src/modules/<module>/tests/*.test.js`: 78 files across 26 modules, including `auth` (3: service, refresh rotation, activity tracker), attendance, fees, gradebook and timetable, challenge, content (2: service, school-only classes), demo-school (2: service, users), notices, notifications (2: service, scheduler), onboarding (8), parent (4: dashboard routes, dashboard service, parent logins, student links), principal (2: account, dashboards), progress (2: service, user-data routes), question-paper, questions (3: service, bulk generation, demo guard), quiz (4: service, controller, homework service, homework routes), referral, school (2: service, document context), supporting (3: shared service, LLM service, LLM validator), teacher (5: service, class links, dashboard routes, cross-school routes, principal scope), user; roughly 830 `it`/`test` cases (grep count) |
 | Route tests | The `*.routes.test.js` files and `userDataRoutes.test.js` mount the real router on a bare Express app listening on a random port, sign test JWTs and call it with `fetch`; controllers or services are mocked |
 | No tests | `ai-assistant`, `campaign`, `feedback`, `goal` |
 | Mocking | `jest.unstable_mockModule` declared before `await import()` of the service; Mongoose models mocked by module path; `logger.js` disables file and Loki transports when `NODE_ENV=test` |

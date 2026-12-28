@@ -697,7 +697,7 @@ This section outlines the Question and Session API endpoints available in the ap
 - **URL**: `/api/v1/referral/rewards/practice-paper`
 - **Method**: POST
 - **Request Body**: `{ "chapterId": "..." }`
-- **Description**: Spends one credit on a 20-question paper with an answer key. Credits are earned when an invited friend answers 10 questions (both sides get one).
+- **Description**: Spends one credit on a 20-question paper with an answer key. Credits are earned when an invited friend answers 3 questions (both sides get one).
 
 ### Challenge APIs
 

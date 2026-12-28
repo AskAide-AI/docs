@@ -29,6 +29,9 @@ Welcome to **AskAide AI**, the AI-powered education platform designed for Indian
   - [Try Now (No Signup)](#try-now-no-signup)
   - [Free Paper Generator](#free-paper-generator-no-signup)
   - [CBSE Previous-Year Papers](#cbse-previous-year-papers-no-signup)
+  - [Sample Papers, Syllabus & Date Sheet](#sample-papers-syllabus--date-sheet-no-signup)
+  - [Board Sprint](#board-sprint)
+  - [Deleting Your Account](#deleting-your-account)
   - [Blog & SEO Pages](#blog--seo-pages)
 - [Teacher Guide](#teacher-guide)
   - [Teacher Signup](#teacher-signup)
@@ -127,6 +130,8 @@ Students of a school in Class 6 or above may get a **password slip** from the sc
 3. Enter your **school name** (or skip if not applicable)
 4. Set a **daily study goal** (recommended: 30 minutes)
 5. You'll be redirected to your student dashboard
+
+**Board papers link:** students in Class 10 or 12 (and students whose class isn't known yet) see **Board papers** in the sidebar and phone Menu. It opens the class's past-paper page, which links the sample papers, syllabus and date sheet. If you don't belong to a school, AskAide works out your class from the chapters you practise.
 
 ---
 
@@ -386,7 +391,7 @@ Invite friends to AskAide. When a friend you invited answers **3 questions**, yo
 
 ### Notifications
 
-The **bell** shows what's new: a friend played your challenge, a friend joined with your invite, your gift unlocked, you're a few questions away from your gift, you earned a badge, your streak needs you tonight, or a teacher has sent you a homework reminder. The AskAide team can also send a short announcement to the bell, which shows with a megaphone icon. Teachers also see students joining their class links and their class report or certificate becoming ready.
+The **bell** shows what's new: a friend played your challenge, a friend joined with your invite, your gift unlocked, you're a few questions away from your gift, you earned a badge, your streak needs you tonight, or a teacher has sent you a homework reminder. It also tells you when a problem you reported has been fixed, and tells parents when their child is marked absent. The AskAide team can also send a short announcement to the bell, which shows with a megaphone icon. Teachers also see students joining their class links and their class report or certificate becoming ready.
 
 - **Where the bell is:** in the sidebar on desktop, in the top bar on public pages, and next to the greeting on the student dashboard on phones. On phones, the **Menu** tab in the bottom bar also shows the number of unread notifications, and the menu has a **Notifications** row
 - A red number on the bell shows how many are unread. It updates about every minute while AskAide is open
@@ -406,7 +411,7 @@ With alerts on, AskAide can show a notification on your phone's lock screen, eve
 3. When your phone asks to allow notifications, tap **Allow**
 
 Things to know:
-- **Which alerts you get:** the same news as the bell (challenges, gifts, friends and class joining, streak and homework reminders), plus announcements from the AskAide team. Badges only show in the bell
+- **Which alerts you get:** the same news as the bell (challenges, gifts, friends and class joining, streak and homework reminders), plus announcements from the AskAide team. Badges only show in the bell. Absence alerts to parents are not counted in the daily limit below
 - **At most 3 a day:** each phone gets at most 3 reminders or news alerts a day, and none between 9:30 pm and 7 am (India time). Anything held back is still in your bell. Announcements from the AskAide team are not counted in the 3 and can arrive at any hour
 - Tap an alert to open the related page in AskAide
 - To stop alerts, turn the switch off. Logging out also turns alerts off for that phone, so a shared phone does not keep alerting the last person
@@ -469,6 +474,7 @@ Open **Settings** from the **Account** section of the sidebar (on phones, from t
 | Section | What you can do |
 |---------|-----------------|
 | **Account** | See your name, email and account type; **View Profile** opens your Profile |
+| **Delete my account** | See [Deleting Your Account](#deleting-your-account) (students, parents, teachers) |
 | **Appearance** | Choose the **Light**, **Dark** or **Notebook** (blue pen on white ruled paper) theme |
 | **Sound Effects** | Turn sounds on or off, and play a test sound |
 | **Account Actions** | **Sign Out** |
@@ -522,6 +528,44 @@ AskAide hosts the official CBSE board papers for **Class 10 and Class 12** (2022
 4. After a paper, practise the chapters where you lost marks, free. If you come back from a paper without an account, a small card offers a 10-question check across five chapters that names your weakest one
 
 > AskAide is an independent practice website and is not part of CBSE. The papers are the ones CBSE published on cbse.gov.in.
+
+---
+
+### Sample Papers, Syllabus & Date Sheet (No Signup)
+
+Free planning pages for Class 10 and 12, linked from the previous-year papers pages:
+
+- **CBSE sample papers** — the sample papers, the chapters by marks, and links to make your own test
+- **CBSE syllabus** — the syllabus by class and subject
+- **CBSE date sheet** — the exam dates, with a search and a **My date sheet** view for your own subjects
+
+Always check dates and syllabus against CBSE's own notices.
+
+---
+
+### Board Sprint
+
+Board Sprint has **step-marked answers to CBSE board papers**. You solve a paper, then tick the steps your answer has and see your marks and where you lose them.
+
+- **Subjects:** Class 10 Maths Standard, Science, Maths Basic, Social Science and English. Class 12 Physics, Chemistry, Mathematics, Biology, English, Hindi, Accountancy, Business Studies, Economics, History, Geography and Political Science
+- **Free:** the 2023 paper of each subject, no account needed. Other years open with a one-time purchase of that subject's pack; current prices are on the [pricing page](https://askaide.in/pricing)
+- **Marking:** each question shows the marking steps. For "OR" questions pick the one you attempted; where only your best answers count, the paper says so. You can **Start again** at any time. Ticks are kept on your device
+- **Figures:** "See the figure in the paper" links open the question paper PDF at the right page
+- **Buying:** pay by UPI or card. If you are not signed in, you only need to give an email and mobile number; you get an email link to set a password. If that email already has an account, log in instead
+- **Ask a parent to pay:** share a payment link with your parent on WhatsApp. The parent needs no account, and the link works for 7 days
+- **After buying:** **Board Sprint** appears in your sidebar, phone Menu and dashboard. Access runs until the date shown when you buy. See [Terms and refunds](https://askaide.in/terms-of-service#refunds)
+
+Signed-in Class 10 and 12 students may also be offered a free board paper after a good practice session.
+
+> Answers and step marks are written by AskAide and checked against CBSE's marking scheme. AskAide is not affiliated with CBSE. If you spot a mistake, use **Report this problem**.
+
+---
+
+### Deleting Your Account
+
+Students, parents and teachers can open **Settings**, tap **Delete my account**, type DELETE and confirm. You can also email contact@askaide.in from the address you signed up with (principal and school accounts are deleted this way).
+
+The account is switched off at once. For 30 days it can be restored on request; after that your personal data is erased. Payment records and school records are kept. Details: [askaide.in/delete-account](https://askaide.in/delete-account).
 
 ---
 
@@ -693,6 +737,8 @@ Use natural language to generate educational content.
 4. **Review** and **edit** as needed
 5. **Save** to your question bank or **publish** directly
 
+If you send something that isn't a request (a thank-you or an off-topic message), the assistant just replies briefly instead of asking which chapter. If it fails, **Report this problem** appears under the message.
+
 #### Supported Content Types
 
 | Type | Description |
@@ -781,6 +827,7 @@ The same page, below the cards, shows the selected child's progress.
 
 If your child is on a school's class list, a **School** card appears under your child's practice dashboard. It is read-only. For any dispute, go to the school office.
 
+- **Absence alerts:** if your child is marked absent or half-day, you get a notification (turn on [phone alerts](#turn-on-phone-alerts) to see it on your lock screen), and a correction if it was a mistake
 - **Attendance:** today's status (present or absent, or "No school today" or "Holiday today" when the school is closed), plus a monthly register you can step back through
 - **Fees:** what is due, overdue, and the next instalment. Tap **Print receipt** on any paid receipt
 - **Report cards:** published report cards, which you can open and print
@@ -1031,12 +1078,12 @@ This is useful for:
 
 ### Announcements
 
-Send a short message to the notification bell of everyone in the roles you pick. Only an admin (SuperAdmin) can do this.
+Send a short message to the notification bell of everyone in the roles you pick, or of named people. Only an admin (SuperAdmin) can do this.
 
 1. Click **Admin Panel → Announcements**
 2. Write a **Title** (up to 80 characters) and a **Message** (up to 300). A preview shows how it will look in the bell
 3. Optionally, in **Open this page when tapped**, type a page inside AskAide, such as `/study`. Links to other websites are not allowed
-4. Under **Send to**, pick one or more groups: Students, Teachers, Parents, Principals, Normal users, or Super admins (test). Pick a **School** to reach only that school's users, or leave it on **All schools**
+4. Under **Send to**, pick one or more groups: Students, Teachers, Parents, Principals, Normal users, or Super admins (test). Pick a **School** to reach only that school's users, or leave it on **All schools**. Or send to specific people instead: paste their email addresses or search by name (up to 50)
 5. The page shows **Goes to N users** (active, non-demo accounts only). If some of them already got an announcement in the last 24 hours, you see a warning
 6. Click **Review and send**, check the preview, then confirm
 
@@ -1047,6 +1094,22 @@ Things to know:
 - Pressing Send twice cannot send two copies
 - The **Sent** list shows each announcement with how many people it reached and how many have read it, and once the phone alerts are sent, how many phones they reached ("pushed to N phones"). Phone alerts go out in the background, so the number can appear a little after the send, and does not appear if phone alerts are not switched on for AskAide. If a send stops partway it is shown as **Stopped**, with the number reached
 - **Withdraw** removes it from every bell, including for people who already read it. It cannot take back a phone alert that was already shown. It stays in the list as **Withdrawn**
+
+---
+
+### Admin Overview & Feedback
+
+- **Needs attention** at the top of the Admin Panel overview lists what to look at today
+- Failed question-generation jobs show a plain reason and can be retried, one at a time or a few together
+- When you mark a student's report **resolved**, you can tell the student with a short message in their bell
+
+---
+
+### Admin Overview & Feedback
+
+- **Needs attention** at the top of the Admin Panel overview lists what to look at today
+- Failed question-generation jobs show a plain reason and can be retried, one at a time or a few together
+- When you mark a student's report **resolved**, you can tell the student with a short message in their bell
 
 ---
 
@@ -1083,7 +1146,9 @@ The Fees screen has **Collect**, **Billing**, **Receipts** and, for admins, **Se
 ### Attendance, Timetable & Gradebook
 
 - **Attendance:** **Mark** the day's register (and period marking where the school uses it). **Day view** shows the day's absentees. The **Staff** register is for principals
-- **Parent messages:** marking a child absent or half-day queues a short message (in Hindi or English) naming the child. Tap the **WhatsApp** button next to it, press send in WhatsApp, then tap **Mark sent**. Nothing is sent by AskAide itself, so there is no messaging cost
+- **Parent messages:** marking a child absent or half-day tells the parents. About 15 minutes later, parents who use AskAide get it in their notification bell (and on their phone if they turned alerts on); nothing is sent between 9:30 pm and 7 am. The **Parent messages** list shows who was reached. For parents not on the app, tap the **WhatsApp** button (Hindi or English message), press send in WhatsApp, then tap **Mark sent**; there is no messaging cost
+- **Held alerts:** if more than half of a section is marked absent, the alerts are held until someone confirms **send** or **discard**
+- **Corrections:** reopening a submitted day shows the saved statuses. If you change a child back to present after parents were told in the app, they get a correction; after a WhatsApp message, the row shows **Corrected** and the office tells the parent
 - **Class teachers** (principals): pick a class teacher for each section. Once one is set, only that teacher (or the principal) can mark the day's attendance for the section; with none set, every teacher of the school can. Marks can also be entered by the teacher timetabled for that subject in the section
 - **Timetable:** the **Cover** tab (principals) shows who is absent and who is free to cover, and lets the principal approve covers. **Setup** (admin) holds the weekly slot grid
 - **Gradebook:** teachers use **Enter marks** for exams. Admins set up **Plans** (exam plans). Principals publish **Report cards**, which then appear on parents' School card

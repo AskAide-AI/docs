@@ -413,6 +413,9 @@ async function startStudySession(page, config) {
 
 ---
 
+- A served question that does not match the session's chapter or difficulty is dropped and refetched, and a late reply for a session already left is ignored.
+- After a Class 10 or 12 session of at least 5 answers with 50% or more, the results screen may offer a free Board Sprint paper (at most once in 3 days, 7 days after it is closed, never for staff, demo accounts or owners).
+
 ## Option Values Reference
 
 ### Question Types

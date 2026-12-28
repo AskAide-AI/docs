@@ -30,6 +30,12 @@ sidebar_position: 120
 | `/blog/:slug` | BlogPost | Public | All | Individual blog post |
 | `/student/:userId` | StudentPublicProfile | Public | All | Shareable student profile |
 | `/cbse-previous-year-question-papers`, `/…/:classSlug`, `/…/:classSlug/:subjectSlug` | PyqPage | Public | All | CBSE previous-year papers: index, class (10, 12) and subject pages |
+| `/cbse-sample-papers`, `/…/:classSlug`, `/…/:classSlug/:subjectSlug` | SamplePaperPage | Public | All | CBSE 2026-27 sample papers and marking schemes |
+| `/cbse-syllabus`, `/…/:classSlug`, `/…/:classSlug/:subjectSlug` | SyllabusPage | Public | All | CBSE syllabus with unit-wise marks, Class 10 and 12 |
+| `/cbse-date-sheet`, `/…/:classSlug` | DateSheetPage | Public | All | CBSE 2027 date sheet with "My date sheet" |
+| `/board-sprint`, `/board-sprint/:paperId` | BoardSprintPage | Public | All | Board papers with step-marked answers; `/board-sprint/paid` is the payment result. Paid paper pages are `noindex` |
+| `/board-sprint/pay/:code` | ParentPayPage | Public | All | A parent pays from a link the student shared (`noindex`) |
+| `/contact`, `/editorial-policy`, `/updates`, `/delete-account` | Info pages | Public | All | Contact, editorial and AI review policy, dated updates, account deletion |
 | `/class/:classId` | SeoClassHubPage | Public | All | SEO class hub (subjects of one class) |
 | `/class/:classId/subject/:subjectId` | SeoSubjectPage | Public | All | SEO subject landing page |
 | `/class/:classId/subject/:subjectId/chapter/:chapterId` | SeoChapterPage | Public | All | SEO chapter landing page |
@@ -197,7 +203,7 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - Four type chips: Wrong answer / question, App not working, Hard to understand, Idea
 - Page, question, app version and device are added automatically (a short summary, never a raw user agent or a stack trace); signed-in users are not asked for a name; Teachers and Principals can leave an optional WhatsApp number
 - An empty message shows "Write a few words so we can fix it." next to the box; the thank-you card stays on screen
-- The same form opens as a dialog from the floating **Help** pill (phones, most app pages), from **Report** on practice screens and from **Report this problem** on the 404 page and crash screen
+- The same form opens as a dialog from **Help & feedback** in the phone Menu, from **Report** on practice screens and from **Report this problem** on the 404 page and crash screen
 
 ---
 
@@ -742,6 +748,7 @@ Every share button adds the signed-in student's `?ref=` code to links to our own
 **Features:**
 - Compass icon with 404 message
 - Contextual navigation based on auth state
+- Also shown for unknown paths under `/teacher` and `/principal`; the hosting answers unknown URLs with a real 404 status
 - noindex SEO meta tag
 
 ---

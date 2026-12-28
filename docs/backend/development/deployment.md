@@ -118,7 +118,7 @@ docker-compose logs -f api
 - [ ] All environment variables configured
 - [ ] MongoDB production database accessible
 - [ ] JWT_SECRET is unique and secret
-- [ ] SENDGRID_API_KEY and EMAIL (a SendGrid verified sender) configured for email features
+- [ ] BREVO_API_KEY (or SENDGRID_API_KEY) and EMAIL (a sender verified with that provider) configured for email features
 - [ ] FRONTEND_URL set, so reset, invite and challenge links point at the live site
 - [ ] AI_ENDPOINT (base URL only) and AI_SERVICE_API_KEY configured
 - [ ] QUESTION_PREFETCH_AHEAD, QUESTION_MIN_NEW_PER_RUN, QUESTION_LOW_YIELD_LIMIT, QUESTION_HARD_CAP configured for question generation

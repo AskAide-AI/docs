@@ -6,7 +6,7 @@ sidebar_position: 490
 
 # AI Service — Low-Level Design
 
-> **Verified against:** `ai-service` @ `e6043c7` (main), 2026-09-26. Updated for the changes through `ai-service` @ `5f143a1` (2026-12-04): model per AI feature, background warm-up, question-prompt trimming and over-asking, maths notation rules, option-letter clean-up, second-person student insights, and the default embedding chain. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md).
+> **Verified against:** `ai-service` @ `e6043c7` (main), 2026-09-26. Updated for the changes through `ai-service` @ `5f143a1` (2026-12-04): model per AI feature, background warm-up, question-prompt trimming and over-asking, maths notation rules, option-letter clean-up, second-person student insights, and the default embedding chain; and through `d10146b` (2026-12-16): topic matching threshold, language-chapter question rules, agent replies to non-requests and the per-request trace. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md).
 
 This document describes how the AI Service is built, class by class and flow by flow. Every non-obvious claim cites a repo-relative code location. Items marked "(not verified)" could not be confirmed from code alone.
 
@@ -218,7 +218,7 @@ The client comes from `get_qdrant_client(host, port, prefer_grpc, api_key)`, `lr
 
 ### 4.7 TopicSearch and TopicEmbedder
 
-- `utils/topic_search.py:TopicSearch.topics_exist_semantic(subject_id, input_topics, similarity_threshold=0.8) -> List[Dict]` (callers pass 0.6). It loads the subject's existing topics (`chaptertopics` joined with `topics`) and tries an exact case-insensitive title match first. For the rest it uses cosine similarity against existing topic embeddings, computing any missing ones and caching them with `bulk_write` into `topics.embedding`. Matched inputs get `is_exists=True`, the canonical `name` / `description`, and `id` (the `topicId`). It **does not insert** new topics.
+- `utils/topic_search.py:TopicSearch.topics_exist_semantic(subject_id, input_topics, similarity_threshold=TOPIC_MATCH_THRESHOLD) -> List[Dict]` (`TOPIC_MATCH_THRESHOLD`, a code constant of 0.85, set from measurements on the `bge-m3` embeddings so that different topics are not merged; topics are compared by name only, and a cached embedding whose size differs from the current model's is recomputed). It loads the subject's existing topics (`chaptertopics` joined with `topics`) and tries an exact case-insensitive title match first. For the rest it uses cosine similarity against existing topic embeddings, computing any missing ones and caching them with `bulk_write` into `topics.embedding`. Matched inputs get `is_exists=True`, the canonical `name` / `description`, and `id` (the `topicId`). It **does not insert** new topics.
 - `utils/topic_embedder.py:TopicEmbedder.get_relevant_topics_batch(text_embeddings, topic_keys_embeddings, threshold=0.3) -> List[List[int]]`: a numpy cosine matrix; per chunk, returns topic indices with similarity of at least `threshold`, sorted descending.
 
 ### 4.8 UploadService — `services/upload_service.py`
@@ -246,7 +246,7 @@ The constructor creates keyword payload indexes on `class_id`, `chapter_id`, `su
 | `_generate_with_retry(context, question_type, n, is_distinct, difficulty, max_retries)` | Up to `max_retries` (if an int of at least 1) or `MAX_GENERATION_RETRIES` attempts. When retries are allowed, the first round asks for a few more than `n` (`overshoot_count`: `QG_OVERSHOOT_PCT` percent, at least 1, at most `QG_OVERSHOOT_MAX` extra) so one or two invalid questions are already covered; later rounds ask only for the missing count and append retry feedback. A request with a single attempt (the first, latency-sensitive batch) asks for exactly `n` |
 | `_split_valid_invalid(questions, question_type)` (static) | MCQ/mixed: at least 4 options and an in-range `correct_option_index`; a leading `A.` / `B)` / `(c)` marker is stripped from every option when all options carry one and the letters are exactly A, B, C… in any order (`strip_option_letters`), because the Backend shuffles options before serving them. `fillblanks`/`subjective`: text contains `___` and a non-empty `answer`. Explanations shorter than 10 chars are replaced with `The correct answer is ...` |
 
-The constructor adds a keyword index on `relevant_topic_keys[].name` alongside the three id indexes. Module constants are read from env at import time: `QG_CANDIDATE_POOL`, `QG_CANDIDATE_SAMPLE`, `MAX_GENERATION_RETRIES`, `QG_OVERSHOOT_PCT`, `QG_OVERSHOOT_MAX`. The question prompt (`utils/prompt.py`) carries maths notation rules for student-facing text: plain Unicode symbols (x², √3, π, ∠ABC), always keep the root sign, no markdown or LaTeX.
+The constructor adds a keyword index on `relevant_topic_keys[].name` alongside the three id indexes. Module constants are read from env at import time: `QG_CANDIDATE_POOL`, `QG_CANDIDATE_SAMPLE`, `MAX_GENERATION_RETRIES`, `QG_OVERSHOOT_PCT`, `QG_OVERSHOOT_MAX`. The question prompt (`utils/prompt.py`) carries maths notation rules for student-facing text: plain Unicode symbols (x², √3, π, ∠ABC), always keep the root sign, no markdown or LaTeX. For English and Hindi chapters (the subject name is looked up; if that fails the generic prompt is used) it adds language rules: the answer must be in the chapter text, no theme, moral or opinion questions, believable options, the chapter's own language, and difficulty defined by how detailed the fact is.
 
 ### 4.11 LLMInsightsService — `services/llm_insights.py`
 
@@ -273,6 +273,12 @@ The teacher-facing agent. `TASK_TYPES` = `quiz`, `paper`, `assignment`, `notes`,
 | `execute_task(task_type, topics, parameters, scopes, teacher_id, chapter_ids=None, prompt="")` | Dispatches to `_create_quiz` / `_create_paper` / `_create_assignment` / `_create_notes` / `_create_worksheet`; adds `metadata.source_note` |
 | `find_best_chapter_match(prompt, scopes)` | Word-overlap score on chapter names (words longer than 3 chars, match at 0.5 or above), then `Chapter N` → `order`, otherwise suggestions |
 | `get_generations_history(teacher_id, limit=20, offset=0)`, `get_generation_by_id(generation_id)` | Reads `agent_generations` |
+
+**Messages that are not requests.** A message with no task or chapter word (English, Hinglish or Hindi script) is first classified as a request, small talk, abuse, gibberish or off-topic; greetings and thanks need no model call. Non-requests get a short fixed reply (`reply_only: true`, `message_kind`), with no session and no chapter form. If the check fails or is unsure, the message is handled as a request.
+
+**Trace.** Each request logs one `agent trace` line: a request id, the result, the step it stopped at, and each step's outcome and timing. It never records the teacher's prompt or the generated content.
+
+**Subject hints.** Subject keywords in a prompt match only at the start of a word, so ordinary words no longer narrow the request to a subject the teacher does not teach.
 
 Session store: Redis key `agent_session:` + UUID with a 1800 s TTL when `RedisDB._available`, otherwise the process-local dict `AGENT_SESSIONS`. Generations are persisted to `agent_generations` with a single immediate retry on insert failure.
 
@@ -491,7 +497,7 @@ sequenceDiagram
         else no topics yet (path B)
             RAG->>LLM: window summaries with topics (parallel, MAX_WORKERS)
             RAG->>LLM: final summary and topics (SummaryResponse schema)
-            RAG->>MG: topics_exist_semantic (match at 0.6, cache embeddings)
+            RAG->>MG: topics_exist_semantic (match at 0.85, cache embeddings)
             RAG->>EMB: embed topic name plus description
         end
         loop every BATCH_SIZE storage chunks
@@ -515,7 +521,7 @@ sequenceDiagram
 | Summary window | `QDRANT_SUMMARY_CHUNK_SIZE` 1000 words, overlap `QDRANT_SUMMARY_CHUNK_OVERLAP` 50 words | `config.py` |
 | Summary parallelism | `MAX_WORKERS` 4, at most 4 in flight | `utils/thread_pool.py:imap` |
 | Recursive reduction cap | combined summaries over 12000 chars are re-summarized | `rag.py:MAX_CONTEXT_CHARS` |
-| Topic de-duplication | exact title, else cosine at least 0.6 | `rag.py` → `TopicSearch.topics_exist_semantic` |
+| Topic de-duplication | exact title, else cosine at least `TOPIC_MATCH_THRESHOLD` (0.85) | `rag.py` → `TopicSearch.topics_exist_semantic` |
 | Storage chunk | `QDRANT_CHUNK_SIZE` 512 words, overlap `QDRANT_CHUNK_OVERLAP` 50 words | `config.py` |
 | Embed + upsert batch | `BATCH_SIZE` 16 | `config.py` |
 | Chunk → topic tagging | cosine at least 0.3 | `utils/topic_embedder.py` |
@@ -643,6 +649,7 @@ sequenceDiagram
         AG->>RD: get agent_session, check owner
         AG->>AG: merge responses into stored intent parameters
     else fresh request
+        AG->>AG: not a request? reply and stop (no session)
         AG->>AG: resolve scope, class and subject checks from prompt text
         AG->>MG: chapters for scope (plus one Qdrant scroll per chapter)
         AG->>LLM: detect_intent (intent_detection schema)
@@ -825,7 +832,7 @@ No tokenizer is used at runtime. Input size is bounded by character or word caps
 
 | Location | Prompts |
 |---|---|
-| `utils/prompt.py:PromptService` | RAG system prompt; chunk / final summary, with and without topics; question generation (type, limit, distinct, difficulty, MCQ and fill-blank rules); agent quiz / paper / assignment / notes / worksheet templates |
+| `utils/prompt.py:PromptService` | RAG system prompt; chunk / final summary, with and without topics; question generation (type, limit, distinct, difficulty, MCQ and fill-blank rules, language-chapter rules for English and Hindi); agent quiz / paper / assignment / notes / worksheet templates |
 | `services/education_ai_agent.py:detect_intent` | Inline intent-analysis context and JSON schema |
 | `services/education_ai_agent.py:_generate_with_llm` | Agent task prompt + textbook context sent as the **user** message under the final-summary system prompt (via `generate_summary(is_final=True)`) |
 | `services/llm_insights.py` | Inline system and user prompts per insight type |
@@ -936,6 +943,8 @@ Most handlers wrap work in `try/except Exception` and re-raise a generic 500. As
 | `tests/unit/test_insight_prompts.py`, `test_warmup.py`, `test_rag_payload_batching.py` | unit | Second-person student insight prompts, background warm-up switch, grouped topic payload writes |
 | `tests/test_active_llm.py`, `test_feature_llm.py`, `test_llm_admin.py` | service | Live model switching, model per feature, admin test / activate / reset logic |
 | `tests/test_teacher_agent.py` | service | Agent access control with `MagicMock` deps: id validation, scope resolution, gating, expired sessions, `search_scoped` OR-of-ANDs and fail-closed |
+| `tests/test_teacher_agent_scenarios.py`, `test_agent_request_trace.py` | service | Mocked end-to-end agent scenarios, replies to non-requests, and the request trace |
+| `tests/unit/test_topic_search.py`, `test_language_question_prompt.py` | unit | Topic matching threshold and stale embeddings; English and Hindi question rules |
 | `tests/test_api_endpoints.py` | smoke | Calls old unversioned `/ai-insights/...` paths with no assertions |
 | `tests/test_progress.py` | manual script | No `test_` functions; needs live Mongo + OpenRouter |
 | `scripts/smoke_async_upload.py` | manual script | Upload/poll against a local server; outside `tests/` |
@@ -1004,3 +1013,5 @@ Technical facts from the code at `e6043c7`, re-checked against `5f143a1` (items 
 - [RAG Evaluation & Benchmarking](./development/eval-readme.md)
 - [Testing Strategy](./development/testing-strategy.md)
 - [Shared Contracts — API Definitions](../shared-contracts/api-definitions.md)
+
+The repository also holds `tools/board_sprint`, an offline command-line tool (no HTTP endpoint) that builds step-marked answers for CBSE board papers, runs code checks and an independent review on every item, and exports the checked papers that the Backend serves.

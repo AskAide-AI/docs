@@ -10,7 +10,7 @@ Current status and recommended approach for testing the AskAideAI AI Service.
 
 ## Current Status
 
-**19 test files exist:**
+**31 test files exist:**
 
 Integration tests (`tests/`):
 - `tests/test_api_endpoints.py` — API endpoint integration tests
@@ -19,9 +19,14 @@ Integration tests (`tests/`):
 - `tests/test_active_llm.py` — Live LLM switching tests
 - `tests/test_llm_admin.py` — Admin LLM management tests
 - `tests/test_teacher_agent.py` — Teacher AI agent tests
+- `tests/test_teacher_agent_scenarios.py` — Teacher agent conversation scenarios and policies
+- `tests/test_agent_request_trace.py` — Per-request agent trace line
 
 Unit tests (`tests/unit/`):
 - `tests/unit/test_chunker.py` — Text chunker unit tests
+- `tests/unit/test_language_question_prompt.py` — English and Hindi chapter question rules
+- `tests/unit/test_topic_search.py` — Topic matching
+- `tools/board_sprint/tests/` — 8 files covering the offline board-paper answer tool
 - `tests/unit/test_config.py` — Configuration tests
 - `tests/unit/test_rag_filter.py` — RAG filter tests
 - `tests/unit/test_generate_question_robustness.py` — Question generation robustness
@@ -117,5 +122,5 @@ def mock_qdrant(mocker):
 |--------|---------|--------|
 | Services tested | 4/10 (40%) | 8/10 (80%) |
 | Unit test coverage | ~20% | 60%+ |
-| Integration tests | 3 files | 8+ critical paths |
+| Integration tests | 8 files | 8+ critical paths |
 | API endpoint coverage | Basic | All endpoints |

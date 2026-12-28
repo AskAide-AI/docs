@@ -450,7 +450,7 @@ Frontend tests live flat in `src/__tests__/` (Vitest + Testing Library): `MyWidg
 ### Backend
 
 - **Framework**: Jest 30 in native ESM mode — run with `NODE_OPTIONS=--experimental-vm-modules` (see the module's scripts).
-- **Location**: `src/modules/<module>/tests/*.test.js` (about 70 test files across the modules).
+- **Location**: `src/modules/<module>/tests/*.test.js` (about 80 test files across the modules).
 - **What to test**:
   - Service layer (business logic) — unit tests with mocked DB.
   - Controller layer — integration tests with mocked services.

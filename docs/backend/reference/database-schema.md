@@ -75,6 +75,10 @@ Section ──→ classTeacherId ──→ User (teacher)
 | isDemo | Boolean | DEFAULT: false | Account of the public demo school. Rebuilt nightly, never emailed, excluded from metrics, cannot change its identity |
 | lastLoginAt | Date | | Last login |
 | loginCount | Number | DEFAULT: 0 | Logins |
+| studyClass | Object | OPTIONAL | Class practised by a student without a school: `classId`, `grade`, `updatedAt`, `source` (`sessions` or `wizard`) |
+| deletedAt, purgedAt | Date | | Set when the account is deleted, and when its personal data is erased 30 days later |
+| deletedOriginal | Object | | Original email, user name and Google id, kept until erasure so the account can be restored |
+| signupVia | String | ENUM | `board-sprint` for accounts made at Buy from an email alone |
 | lastActiveAt | Date | | Last signed-in request (updated at most every 15 minutes) |
 | acquisition | Object | | First-touch attribution: `source` (referral, challenge, class, organic), `ref`, `utmSource`, `utmMedium`, `utmCampaign`, `landingPath`, `firstSeenAt` |
 | createdAt | Date | AUTO | Timestamp |
@@ -682,7 +686,7 @@ One row in a user's notification bell. Events with the same type and `groupKey` 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | userId | ObjectId | REF: User, REQUIRED | Who sees it |
-| type | String | REQUIRED, ENUM | challenge_played, friend_joined, gift_unlocked, gift_reminder, badge_earned, class_joined, class_milestone, streak_reminder, homework_reminder, announcement |
+| type | String | REQUIRED, ENUM | challenge_played, friend_joined, gift_unlocked, gift_reminder, badge_earned, class_joined, class_milestone, streak_reminder, homework_reminder, announcement, feedback_resolved, child_absent, child_absent_corrected |
 | groupKey | String | REQUIRED | Target the events are grouped by (for example a challenge code or a class link) |
 | day | String | REQUIRED | IST `YYYY-MM-DD`, or `once` for one-time events |
 | count | Number | | Events folded into the row |
@@ -727,7 +731,8 @@ A SuperAdmin message put into users' notification bells. Sending writes one `ann
 | title | String | REQUIRED, MAX: 80 | Heading |
 | body | String | REQUIRED, MAX: 300 | Message |
 | link | String | DEFAULT: null | In-app path opened when the row is tapped, for example `/study` |
-| roles | [String] | REQUIRED, ENUM | Student, Teacher, Principal, Parent, NormalUser, SuperAdmin |
+| roles | [String] | ENUM, DEFAULT: [] | Student, Teacher, Principal, Parent, NormalUser, SuperAdmin |
+| userIds | [ObjectId] | REF: User, DEFAULT: [] | Named recipients (up to 50); used instead of `roles` |
 | schoolId | ObjectId | REF: School, DEFAULT: null | Only users of this school, when set |
 | requestId | String | REQUIRED, UNIQUE | One id per Send click, so a repeat is refused (`409 DUPLICATE_ANNOUNCEMENT`) |
 | status | String | ENUM, DEFAULT: sending | sending, sent, failed, withdrawn |
@@ -839,9 +844,23 @@ A private message to the team from the public feedback page or the in-app report
 | status | String | ENUM, DEFAULT: new | new, in_progress, resolved, archived |
 | adminNote | String | MAX: 2000 | SuperAdmin's note |
 | handledBy, handledAt | ObjectId, Date | | Who last updated it, and when |
+| notifiedAt | Date | DEFAULT: null | When the sender was told it was resolved |
 | createdAt, updatedAt | Date | AUTO | Timestamps |
 
 **Indexes:** `{ status, createdAt: -1 }`, `{ createdAt: -1 }`, plus single-field indexes on `userId`, `source`, `category` and `status`. A SuperAdmin can delete a row permanently.
+
+---
+
+## Board Sprint Models
+**Files:** `src/modules/board-sprint/models/`
+
+| Model | Holds |
+|--------|-------------|
+| BoardSprintPurchase | One order: `userId`, `orderId`, `product` (pack id), `gateway`, `amount`, `status` (PENDING, PAID, FAILED, REFUNDED), `validTill`, gateway ids, a `problem` flag for manual review, `via: 'parent-link'`. At most one PENDING order per user and gateway environment |
+| BoardSprintPayLink | A parent pay link: `code`, `userId`, `product`, `expiresAt` (TTL, 7 days) |
+| BoardSprintOpen | First time a signed-in user opened each paper (`userId`, `paperId`, `free`) |
+| BoardSprintInterest | Who saw or tapped the buy card (random browser id) and the notify list |
+| BoardSprintRequest | "I want this" for packs not yet available |
 
 ---
 
@@ -1019,7 +1038,7 @@ Period register (only when period tracking is on), one per day and period.
 ### AbsenteeEvent
 **File:** `src/modules/attendance/models/absenteeEvent.model.js`
 
-Absence-message outbox. The day register queues one row per absent or half-day student with a Hindi message (in Devanagari script) and an English one, both naming the child. Nothing sends them from the server: the office reads them on the attendance screen, sends each from its own phone through a `wa.me` link, and marks it sent.
+Absence-message outbox. The day register queues one row per absent or half-day student with a Hindi message (in Devanagari script) and an English one, both naming the child. 15 minutes later a scheduler sends each row in the app to the linked parents. A child with no parent in the app stays PENDING for the office, which sends it from its own phone through a `wa.me` link and marks it sent.
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
@@ -1027,7 +1046,12 @@ Absence-message outbox. The day register queues one row per absent or half-day s
 | date | Date | REQUIRED | Day |
 | kind | String | ENUM, REQUIRED | ABSENT, HALFDAY |
 | messageHi, messageEn | String | REQUIRED | Message text |
-| status | String | ENUM, DEFAULT: PENDING | PENDING, SENT, FAILED. The office's "mark sent" sets SENT |
+| status | String | ENUM, DEFAULT: PENDING | PENDING, SENT, FAILED. SENT after an app send or the office's "mark sent" |
+| channel | String | DEFAULT: null | app or whatsapp |
+| autoAttemptedAt | Date | DEFAULT: null | When the automatic send claimed the row |
+| appParents, pushDevices | Number | DEFAULT: null | Parent accounts and devices reached |
+| held | Boolean | DEFAULT: false | Waiting for release because more than half the section was marked away |
+| correctedAt, correctedTo | Date, String | DEFAULT: null | Set when the child was later marked PRESENT or LEAVE |
 | sentAt, sentBy | Date, ObjectId | DEFAULT: null | When the office marked it sent, and who (REF: User) |
 | idempotencyKey | String | REQUIRED, UNIQUE | One row per student, section and day |
 

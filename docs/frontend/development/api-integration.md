@@ -457,6 +457,11 @@ export const questionPaperApi = {
 
 ---
 
+### Board Sprint Service
+`src/api/boardSprint.api.js` calls `/board-sprint/*`: paper list and paper, access, orders, Razorpay verification, quick account, parent pay links, and interest and request counts. A paid paper the user does not own is shown locked. The paid page asks the server for the order status rather than trusting the URL.
+
+---
+
 ## Usage Examples
 
 ### In Components

@@ -21,7 +21,7 @@ The Frontend is a single-page React application that serves every AskAide AI use
 | Access control | UI-only | Route guards hide screens. The Backend enforces authorisation. |
 | Data access | Via Backend REST only | Base URL `VITE_API_URL`. The browser never calls the AI Service directly. |
 | AI features (question generation, insights, teacher content generation, chapter ingestion) | Trigger and display only | Proxied by Backend endpoints such as `/questions/batch/...`, `/topic-progress/ai-insights/...`, `/ai-assistant/*`, `/chapters/create-with-pdf` |
-| SEO | Yes | Build-time prerendering of 650 public routes, per-page meta, JSON-LD, sitemap |
+| SEO | Yes | Build-time prerendering of public routes, per-page meta, JSON-LD, sitemap |
 | Offline and PWA | Partial | Workbox service worker, offline banner, local retry queues for answers |
 | In-app notifications | Yes | Bell, panel and toast over `/notifications`, polled every 60 s |
 | Analytics | Yes | Microsoft Clarity (`src/utils/clarity.js`) plus a second script injected by `index.html` |
@@ -65,8 +65,8 @@ Out of scope: business rules, grading, question generation, persistence (all Bac
 | Script | Command | Notes |
 |---|---|---|
 | `dev` | `vite` | HMR dev server. PWA disabled in dev (`devOptions.enabled: false`). |
-| `build` | `npm run sitemap && vite build` | Regenerates `public/sitemap.xml` and `public/_redirects` first |
-| `sitemap` | `node scripts/generate-sitemap.mjs` | Also writes `_redirects` (trailing-slash 301s plus SPA catch-all) |
+| `build` | `npm run sitemap && node scripts/shard-chapter-content.mjs && vite build && node scripts/write-app-shell.mjs && node scripts/write-llms-txt.mjs` | Sitemap and redirects, chapter JSON, build, then `404.html`, the Board Sprint shell and `llms.txt` |
+| `sitemap` | `node scripts/generate-sitemap.mjs` | Also writes `_redirects` (trailing-slash 301s plus rewrites for app routes) |
 | `content` | `node scripts/generate-chapter-content.mjs` | **Manual.** Snapshots public question previews into `src/data/chapter-content.generated.js`. Not part of `build`. |
 | `test`, `test:watch` | `vitest run`, `vitest` | |
 | `lint` | `eslint .` | |
@@ -145,7 +145,7 @@ src/
 ├── contexts/              ThemeContext, SoundContext
 ├── data/                  curriculum.static.js, chapter-topics.js, chapter-content.generated.js
 ├── hooks/                 10 custom hooks + index.js barrel
-├── mocks/                 teacherData.js (used), studyData.js (unused)
+├── mocks/                 teacherData.js (used)
 ├── store/                 index.js + slices/ (auth, profile, session, aiAgent)
 └── utils/                 clarity, displayName, jsonld, text, timeAgo, acquisition, pendingChallenge, tryChoice
 ```
@@ -857,7 +857,7 @@ Clarity events are fired from `auth.api.js` and 13 component files: `Home.jsx` (
 
 | Mechanism | Detail |
 |---|---|
-| Prerender | `vite-prerender-plugin` renders `PUBLIC_ROUTES` (`src/prerender_routes.js`): 24 static and blog routes (incl. `/about`, `/pricing`, `/how-it-works`, `/trust`), 603 curriculum routes (7 class hubs, 39 subjects, 557 chapters, from `getAllCurriculumRoutes()` in `src/data/curriculum.static.js`) and 23 previous-year paper routes (`getAllPyqRoutes()` in `src/data/pyq.static.js`), 650 in all. A new route type needs its page loader and route case in `prerender.jsx`, or it prerenders as an empty home-page shell. `src/prerender.jsx` maps a URL to a page loader with `getPageLoader()`, which uses dynamic `import()` so Rollup doesn't fold every page and the question snapshot into one chunk preloaded on every page. It renders the same shell as `App.jsx` with `StaticRouter`, decodes Helmet's HTML entities, and returns `title`, `meta`, `link` and `script` tags as head elements with `lang: 'en-IN'`. |
+| Prerender | `vite-prerender-plugin` renders `PUBLIC_ROUTES` (`src/prerender_routes.js`): 24 static and blog routes (incl. `/about`, `/pricing`, `/how-it-works`, `/trust`), curriculum routes (7 class hubs, 39 subjects and the chapter pages, from `getAllCurriculumRoutes()` in `src/data/curriculum.static.js`) and 23 previous-year paper routes (`getAllPyqRoutes()` in `src/data/pyq.static.js`), 650 in all. A new route type needs its page loader and route case in `prerender.jsx`, or it prerenders as an empty home-page shell. `src/prerender.jsx` maps a URL to a page loader with `getPageLoader()`, which uses dynamic `import()` so Rollup doesn't fold every page and the question snapshot into one chunk preloaded on every page. It renders the same shell as `App.jsx` with `StaticRouter`, decodes Helmet's HTML entities, and returns `title`, `meta`, `link` and `script` tags as head elements with `lang: 'en-IN'`. |
 | Hydration parity | `prerender.jsx` mirrors the public shell exactly (Navbar, GuestMobileCTA, closed MobileMenu, no BottomNav) to avoid hydration mismatches (comment in `prerender.jsx`). The `data-theme` attribute is applied before paint for the same reason. |
 | Build-time content | `src/data/chapter-content.generated.js` embeds real preview questions so they appear in prerendered HTML. It is refreshed by `npm run content`, which a weekly GitHub Actions job (`refresh-chapter-content.yml`) runs and commits when a chapter's question count changed; the build then splits it into one JSON file per chapter for in-app navigation. |
 | Per-page head | `src/components/seo/SEOHead.jsx`: title, description, canonical (always with a trailing slash), robots, OG, Twitter. `index.html` deliberately has no static description, OG or canonical tags. |
@@ -866,7 +866,7 @@ Clarity events are fired from `auth.api.js` and 13 component files: `Home.jsx` (
 | Trailing slash | An inline script at the top of `index.html` replaces slash-less public URLs with their trailing-slash form before the app loads |
 | Icons | Real `favicon.ico`, `favicon.svg`, `apple-touch-icon.png` and PWA icons (48–512 px plus maskable) in `public/`, generated by `scripts/generate-icons.mjs` |
 | JSON-LD | `Organization`, `WebSite`, `FAQ`, `Course`, `Breadcrumb`, `Article`, `Quiz`, `SoftwareApplication` schema components (`ReviewSchema` is unused), serialised with `safeJsonLd()` (`src/utils/jsonld.js`) |
-| Sitemap and redirects | `scripts/generate-sitemap.mjs` writes `public/sitemap.xml` (459 URLs on 6 December 2026, of which 367 chapter pages; content-less chapters are left out) and `public/_redirects`: a 301 from each slashless prerendered path to its slash form, then the catch-all SPA rewrite `/* /index.html 200`. The site is hosted on Cloudflare Pages, which applies `_redirects`. |
+| Sitemap and redirects | `scripts/generate-sitemap.mjs` writes `public/sitemap.xml` (561 URLs on 28 December 2026, of which 411 chapter pages; content-less chapters are left out, `lastmod` appears only where the change date is known, and an empty chapter snapshot stops the script) and `public/_redirects`: a 301 from each slashless prerendered path to its slash form, then a rewrite to `/` for each client-rendered app route. There is no catch-all, so unknown URLs return a real 404. The site is hosted on Cloudflare Pages. |
 
 ### 9.6 Performance techniques
 
@@ -901,7 +901,7 @@ Clarity events are fired from `auth.api.js` and 13 component files: `Home.jsx` (
 |---|---|
 | Framework | Vitest 4 (`test` block in `vite.config.ts`), `jsdom` environment, globals enabled |
 | Libraries | `@testing-library/react`, `@testing-library/user-event`, `@testing-library/jest-dom` (loaded by `src/setupTests.js`) |
-| Layout | Flat `src/__tests__/`, 129 files and 1,460 tests (6 December 2026), no co-located tests |
+| Layout | Flat `src/__tests__/`, 177 files and 1,985 tests (28 December 2026), no co-located tests |
 | Coverage areas | Login identifier field and role-based redirect, nav role model, onboarding gate and preselect handoff, `/try` chapter handoff (`try-choice`), answer saving and session end on leave (`question-practice-answer-saving`), token refresh across tabs and `authorizedFetch` (`token-refresh`), badge unlock flow, challenge share card and gift note, referral attribution and pending claims, notification bell and panel, profile name and email change, teacher AI clarification, AI System tab and model-per-feature card, prerender route matcher, curriculum data integrity, SEO page rendering, `stripInlineMarkdown`, fill-in-the-blank marking, the 10-answer pause and results, previous-year paper pages and the quick check, School Ops screens (promotion, school year, absence messages), email confirmation, Keep me signed in and cookie mode, feedback, Clarity tracking, theme registry and the lint-rule guards, plus a `1 + 1` placeholder. Full list: [Testing](./development/testing.md). |
 | Mocking | `vi.mock('../api', ...)` or a single module (e.g. `../api/notification.api`) with `vi.hoisted`, `vi.mock('react-router-dom', ...)`, `vi.mock('@react-oauth/google', ...)` |
 | Coverage tooling | Not configured |
@@ -944,7 +944,7 @@ Technical facts first listed from the code at `75ce259`. Rows 6, 8, 10, 16, 19 a
 | 21 | `generate-sitemap.mjs` keeps its own inline copy of the curriculum ("mirrors `src/data/curriculum.static.js`"), so the two can drift. The chapter-content snapshot is refreshed manually, not by `build`. | `scripts/generate-sitemap.mjs`, `package.json` |
 | 22 | On non-prerendered routes the host serves the prerendered home HTML, which `main.jsx` discards before rendering. Slash-less public URLs are sent to their slash form by the inline script in `index.html` before this happens. | `main.jsx` comment, `index.html` |
 | 23 | No request cancellation except the SSE `AbortController`. Polling and fetch effects use mounted or cancelled flags instead. | `useQuestionPolling.js`, `usePublicStats.js` |
-| 24 | Dead code: `study/QuestionArea.jsx`, `common/LockIndicator.jsx`, `mocks/studyData.js`, and `sessionSlice.sessionHistory` (never written by the UI). | import scan |
+| 24 | Dead code: `sessionSlice.sessionHistory` (never written by the UI). | import scan |
 | 25 | Convention drift: `style` props are used extensively (about 3,250 occurrences), `window.confirm` appears in `SuggestionBoard.jsx`, and `alert` in `MessageBubble.jsx`. | grep of `src/` |
 | 26 | Errors reach only the console. There is no remote error or performance monitoring beyond Clarity sessions. | `ErrorBoundary.jsx` |
 | 27 | Notifications arrive by polling (60 s while visible), so news can take up to a minute to show. The toaster remembers its last toast per browser in localStorage, so a second device may toast the same item again. | `useNotifications.js`, `NotificationToaster.jsx` |

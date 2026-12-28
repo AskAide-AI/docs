@@ -198,7 +198,7 @@ function StudyPage() {
   return (
     <div>
       {sessionStarted ? (
-        <QuestionArea 
+        <QuestionPractice 
           onAnswer={handleAnswer} 
         />
       ) : (

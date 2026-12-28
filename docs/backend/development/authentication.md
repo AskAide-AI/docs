@@ -226,6 +226,16 @@ POST /api/v1/profile/email/confirm-change   Body: { code }
 
 ---
 
+### Quick account at Buy (Board Sprint)
+
+`POST /board-sprint/quick-account` creates a Student from an email address alone and signs it in, so a guest can pay without a signup form. The account gets a welcome email with a 7-day set-password link; using a reset link also confirms the email. It never signs in to an existing account (`409 EMAIL_TAKEN`).
+
+### Deleted accounts
+
+`DELETE /profile/delete` marks the account deleted, revokes its refresh tokens and push subscriptions, and frees its email and username. Refresh refuses a deleted user. Personal data is erased after 30 days.
+
+---
+
 ## Protected Routes
 
 ### Middleware: `src/shared/middleware/auth.js`

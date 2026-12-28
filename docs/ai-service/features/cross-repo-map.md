@@ -112,6 +112,8 @@ User's Browser
 | `GET /topic-progress/ai-insights/subject/:subjectId` (user from the JWT) | `GET /v1/ai-insights/subject` | Query params | AI learning insights (the Backend caches them and applies a daily limit per user) |
 | `GET /topic-progress/ai-insights/chapter/:chapterId` (user from the JWT) | `GET /v1/ai-insights/chapter` | Query params | AI learning insights (cached, daily limit) |
 | `POST /api/v1/ai-assistant` | `POST /v1/ai-agent` | JSON | AI content generation — returns `generation_id` |
+| — (reply to a non-request) | `reply_only`, `message_kind` in the `/v1/ai-agent` response | JSON | The Backend returns `200` with `replyOnly` and `messageKind`, shown as a plain note |
+| — (offline) | `tools/board_sprint export` | JSON files | Checked board paper answers copied into the Backend's Board Sprint module |
 | `POST /api/v1/ai-assistant/continue` | `POST /v1/ai-agent` | JSON (with `session_id`) | Continue clarification session |
 | `GET /api/v1/ai-assistant/export/:generationId` | `GET /v1/ai-agent/generation/{generationId}` (lookup) + backend generates PDF | — | PDF export via Puppeteer |
 | — (called from backend controller) | `POST /v1/ai-agent/modify` | JSON | Modify existing generation |

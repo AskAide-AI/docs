@@ -18,7 +18,7 @@ sidebar_position: 290
 | Validation | Joi schemas |
 | Caching | In-process cache for the study hierarchy; a shared cache (Redis when `REDIS_URL` is set, else an in-process LRU) for AI insights, leaderboards and daily limits |
 | Scheduling | `node-cron` (badge sweep, daily notifications, keep-alive) |
-| Email | SendGrid HTTPS API |
+| Email | Brevo or SendGrid HTTPS API |
 | PDF | Puppeteer-core + @sparticuz/chromium |
 | Logging | Winston |
 | Docs | Swagger at `GET /api-docs` |

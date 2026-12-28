@@ -667,21 +667,6 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 
 ---
 
-### QuestionArea
-
-**Location:** `/src/components/study/QuestionArea.jsx`
-
-**Purpose:** Main question display and answer input area
-
-**Props:**
-| Prop | Type | Required | Default | Description |
-|------|------|----------|---------|-------------|
-| question | object | Yes | - | Current question data |
-| onAnswer | function | Yes | - | Handler when user answers |
-| showFeedback | boolean | No | false | Show correct/incorrect feedback |
-
----
-
 ### SessionResultModal
 
 **Location:** `/src/components/study/SessionResultModal.jsx`
@@ -710,11 +695,11 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 
 ## Feedback Components
 
-### FeedbackModal, FloatingFeedback and ReportProblemButton
+### FeedbackModal and ReportProblemButton
 
-**Location:** `/src/components/feedback/FeedbackModal.jsx`, `/src/components/layout/FloatingFeedback.jsx`, `/src/components/feedback/ReportProblemButton.jsx`
+**Location:** `/src/components/feedback/FeedbackModal.jsx`, `/src/components/feedback/ReportProblemButton.jsx`
 
-**Purpose:** One feedback dialog (`FeedbackModal`, built on `ui/Modal`) shared by every entry point. `FloatingFeedback` is a small **Help** pill on phones (bottom-left, above the tab bar, clear of the teacher AI button on the right); it is hidden on the practice screens, quiz attempts, challenge and join links and printable pages (`config/floatingFeedback.js`). `ReportProblemButton` opens the same form from the 404 page, the crash screen, the practice error state and the dashboard load error, with the page address and the error message (never a stack trace) attached. `utils/feedbackContext.js` adds the page, question, app version and a short device summary automatically.
+**Purpose:** One feedback dialog (`FeedbackModal`, built on `ui/Modal`) shared by every entry point. On phones it opens from **Help & feedback** in the Menu (the earlier floating Help pill was removed in December 2026). `ReportProblemButton` opens the same form from the 404 page, the crash screen, the practice error state and the dashboard load error, with the page address and the error message (never a stack trace) attached. `utils/feedbackContext.js` adds the page, question, app version and a short device summary automatically.
 
 ---
 

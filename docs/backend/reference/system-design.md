@@ -77,7 +77,7 @@ Class (1) ──→ (N) Subject (1) ──→ (N) Chapter (N) ←──→ (M) T
                                           ↓
                                     UserAnswer ──→ StudentTopicProgress
 
-User ──→ Referral ──→ invited friends (activated after 10 answers)
+User ──→ Referral ──→ invited friends (activated after 3 answers)
 User ──→ Challenge ──→ ChallengeAttempt (friends' plays)
 Teacher ──→ TeacherClass ──→ TeacherStudent (students who joined)
 User ──→ Notification
@@ -171,7 +171,7 @@ Backend/
 - **AI Question Generation**: External service for generating questions from PDFs
 - **AI Insights**: External service for learning recommendations
 - **Google Sheets**: Feedback collection
-- **Email Service** (SendGrid HTTPS API): OTP, password and email-change messages, challenge and referral emails, campaigns
+- **Email Service** (Brevo HTTPS API when `BREVO_API_KEY` is set, otherwise SendGrid): OTP, password and email-change messages, challenge and referral emails, campaigns
 
 ---
 

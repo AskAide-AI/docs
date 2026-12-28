@@ -161,7 +161,8 @@ CLOUD_NAME=your_cloud_name
 API_KEY=your_api_key
 API_SECRET=your_api_secret
 
-# Email (SendGrid HTTPS API — not SMTP; Render blocks ports 25/465/587)
+# Email (HTTPS API — not SMTP; Render blocks ports 25/465/587)
+# BREVO_API_KEY=your_brevo_api_key   # if set, used instead of SendGrid
 SENDGRID_API_KEY=your_sendgrid_api_key
 EMAIL=verified_sender@yourdomain.com
 
@@ -304,8 +305,9 @@ The app opens at **http://localhost:5173**.
 | `CLOUD_NAME` | No | — | Cloudinary cloud name |
 | `API_KEY` | No | — | Cloudinary API key |
 | `API_SECRET` | No | — | Cloudinary API secret |
-| `SENDGRID_API_KEY` | Yes | — | SendGrid API key (needs Mail Send permission) |
-| `EMAIL` | Yes | — | "From" address — must be a SendGrid Verified Sender |
+| `BREVO_API_KEY` | No | — | Brevo API key; when set, all mail goes through Brevo |
+| `SENDGRID_API_KEY` | Without Brevo | — | SendGrid API key (needs Mail Send permission) |
+| `EMAIL` | Yes | — | "From" address — must be a verified sender or domain at your mail provider |
 | `FRONTEND_URL` | Yes | — | Base URL of the web app, used for links inside emails (unsubscribe, password reset) and for invite (`/signup?ref=`), challenge (`/c/:code`) and class-join (`/join/:code`) links |
 | `GOOGLE_CLIENT_ID` | For Google sign-in | — | Google OAuth Web client ID used to verify Google ID tokens (Google login and Google signup, including teacher signup) |
 | `NODE_ENV` | No | `development` | `development` or `production` |

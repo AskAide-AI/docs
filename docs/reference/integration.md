@@ -367,6 +367,11 @@ Backend (ai-assistant.service.js)
   │         "task_type": "quiz" | "paper" | "notes" | "assignment" | "worksheet"
   │       }
   │
+  │     Response (not a request: thanks, abuse, gibberish, off-topic):
+  │       { "success": false, "needs_clarification": false,
+  │         "reply_only": true, "message_kind": "thanks", "ai_message": "..." }
+  │       (the Backend returns it as HTTP 200 with replyOnly: true)
+  │
   ├─ Multi-turn: Frontend sends sessionId + responses to continue
   ├─ Session stored in Redis with 30-minute TTL
   ├─ Uses AbortController with 600s (10 min) timeout
@@ -400,7 +405,7 @@ These flows are entirely Backend-frontend with no AI involvement:
 | Question Paper | Backend generates PDF via Puppeteer — no AI service (also used for the Refer & Earn practice paper, `POST /referral/rewards/practice-paper`) |
 | Auth (JWT) | Login, signup (optional `referralCode` + `acquisition`, teacher self-signup), Google sign-in, single-use refresh-token rotation — Backend only |
 | User Management | Profile CRUD, name change, verified email change (`/profile/name`, `/profile/email/*`), role assignment — Backend only |
-| Referrals & Challenges | Invite codes, referral rewards after 10 answers, challenge-a-friend links played without login (`/referral/*`, `/challenges/*`) — Backend only |
+| Referrals & Challenges | Invite codes, referral rewards after 3 answers, challenge-a-friend links played without login (`/referral/*`, `/challenges/*`) — Backend only |
 | Teacher Class Links | Create/close links, public join info, student join (`/teacher-classes/*`) — Backend only |
 | Notifications | In-app bell: list, unread count, mark read (`/notifications/*`), written by Backend services and two daily IST jobs (5 pm gift and class reminders, 7 pm student comeback reminder) — Backend only |
 
@@ -837,12 +842,19 @@ FRONTEND_URL=http://localhost:5173   # base of links in emails and of invite, ch
 CLOUD_NAME=...
 API_KEY=...
 API_SECRET=...
+BREVO_API_KEY=...            # mail goes through Brevo when set, else SendGrid
+SENDGRID_API_KEY=...
+RAZORPAY_KEY_ID=...          # Board Sprint payments
+RAZORPAY_KEY_SECRET=...
+RAZORPAY_WEBHOOK_SECRET=...
+BOARD_SPRINT_ON_SALE=        # true = sell (live keys only)
 ```
 
 ### Frontend (`.env`)
 
 ```env
 VITE_API_URL=http://localhost:4000/api/v1
+VITE_BOARD_SPRINT_ON_SALE=   # true shows the Buy button
 ```
 
 ### AI Service (`.env`)

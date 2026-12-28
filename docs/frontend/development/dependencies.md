@@ -94,7 +94,7 @@ sidebar_position: 220
 ### Testing
 | Package | Version | Purpose |
 |---------|---------|---------|
-| vitest | ^4.1.9 | Test runner (129 test files in `src/__tests__/`) |
+| vitest | ^4.1.9 | Test runner (177 test files in `src/__tests__/`) |
 | jsdom | ^29.1.1 | DOM environment for tests |
 | @testing-library/react | ^16.3.2 | React testing utilities |
 | @testing-library/jest-dom | ^6.9.1 | DOM matchers |

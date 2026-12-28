@@ -48,6 +48,8 @@ There are 27 module folders. All follow `src/modules/<name>/` with `controllers`
 |----------|--------|------|-------------|
 | `/profile/details` | GET | auth | Own user and profile |
 | `/profile/update` | PUT | auth | Update profile details |
+| `/profile/study-class` | PUT | auth | `{ classId }` (Class 6 to 12): saves `studyClass` for a student without a school, only while none is saved |
+| `/profile/delete` | DELETE | auth | Soft delete; personal data is erased after 30 days (demo and SuperAdmin accounts: `403 ACCOUNT_PROTECTED`) |
 | `/profile/name` | PUT | auth | `{ name }` (2–100 characters). Demo accounts get `403 DEMO_READ_ONLY` |
 | `/profile/email/request-change` | POST | auth, 10 per 15 min per IP | `{ email }` → emails a 6-digit code to the **new** address. The account is unchanged until the code is entered |
 | `/profile/email/confirm-change` | POST | auth, 10 per 15 min per IP | `{ code }` → switches the login email and tells the old address |
@@ -221,7 +223,7 @@ Quiz sets with `sectionIds` are visible and startable only to students with a `T
 
 **How it works:** other services call `notificationService.notify()`, which never throws. Events with the same type and target (`groupKey`) on the same IST day fold into one row with a count and the latest first names, so ten plays of one challenge read as one row ("Name and 9 others played your challenge"). One-time events (badges, milestones, gift reminders) are stored once. Text is worded when the list is read.
 
-**Types:** `challenge_played`, `friend_joined`, `gift_unlocked`, `gift_reminder`, `badge_earned`, `class_joined`, `class_milestone`, `streak_reminder`, `homework_reminder`, `announcement` (written by the Announcement module below).
+**Types:** `challenge_played`, `friend_joined`, `gift_unlocked`, `gift_reminder`, `badge_earned`, `class_joined`, `class_milestone`, `streak_reminder`, `homework_reminder`, `announcement` (written by the Announcement module below), `feedback_resolved`, `child_absent`, `child_absent_corrected`. The two attendance types skip the daily push limit but keep quiet hours.
 
 **Retention:** a row is removed 60 days after its last event (TTL index on `lastAt`).
 
@@ -245,12 +247,15 @@ Quiz sets with `sectionIds` are visible and startable only to students with a `T
 | Endpoint | Method | Auth | Description |
 |----------|--------|------|-------------|
 | `/announcements/audience` | POST | SuperAdmin | `{ roles, schoolId? }` → `{ count }`: how many users the message would reach |
-| `/announcements` | POST | SuperAdmin | Send. Body `{ title, body, link?, roles, schoolId?, requestId }` → `201` with the announcement record |
+| `/announcements/users/lookup` | POST | SuperAdmin | `{ emails }` → the matching users and the addresses not found |
+| `/announcements/users/search` | GET | SuperAdmin | `?q=` → up to 8 users, for picking recipients |
+| `/announcements` | POST | SuperAdmin | Send. Body `{ title, body, link?, roles or userIds, schoolId?, requestId }` → `201` with the announcement record |
 | `/announcements` | GET | SuperAdmin | `?page=&limit=` (max 50): sent announcements, newest first, each with a `readCount` |
 | `/announcements/:id` | DELETE | SuperAdmin | Withdraw: removes the bell rows and keeps the record as `withdrawn` |
 
 **Rules:**
 - `roles` are one or more of `Student`, `Teacher`, `Principal`, `Parent`, `NormalUser`, `SuperAdmin`. The audience is every active, non-demo account with one of those roles, limited to one school when `schoolId` is set.
+- Instead of `roles`, `userIds` (1 to 50) sends to named users only. Exactly one of the two is given, and an empty list never falls back to a role send.
 - `title` is 1 to 80 characters and `body` is 1 to 300. `link` is optional and must be an in-app path with a single leading `/` (for example `/study`); links to other sites are refused.
 - `requestId` (8 to 64 letters, digits or dashes) is one id per Send click and is unique. Sending the same `requestId` again returns `409 DUPLICATE_ANNOUNCEMENT`, so a double click or a retry cannot send two copies.
 - Sending writes one `announcement` notification row per user, in batches of 1000. The announcement's `status` goes `sending` to `sent`, or to `failed` with a partial `sentCount` if it stopped partway. People who sign up later do not receive it.
@@ -258,6 +263,23 @@ Quiz sets with `sectionIds` are visible and startable only to students with a `T
 - Users see the message in the bell, and as a toast the next time the app is open. Devices with phone alerts on also get a push.
 - **Phone push for announcements:** right after the send reply, in the background, the message is pushed to every subscribed device of the users whose bell got it, 20 devices at a time. It is not counted in the 3-a-day limit and is not held for quiet hours. The number of devices reached is saved on the announcement as `pushedCount`. It is `null` while the push is still going, or when push is off on the server. A push failure never fails the send. If the server restarts mid-push, the bell rows are already written and only the remaining phone alerts are lost.
 - Withdrawing removes the bell rows but cannot recall a push that was already shown.
+
+## Board Sprint Module
+
+**Path:** `src/modules/board-sprint/`
+**Purpose:** Step-marked answers to CBSE board papers, and their purchase. Mounted at `/board-sprint`.
+
+| Area | Endpoints | Auth |
+|------|-----------|------|
+| Papers | `GET /papers`, `GET /papers/:paperId` | public for free papers; a paid paper needs a purchase of its pack (`403 PAPER_LOCKED`) |
+| Access and orders | `GET /access/me`, `POST /orders`, `GET /orders/:orderId`, `POST /razorpay/verify` | auth |
+| Guest buy | `POST /quick-account` | public, rate limited |
+| Parent pay | `POST /pay-links` (student); `GET /pay-links/:code` and its `orders` and `razorpay/verify` routes (payer) | auth to create, public to pay |
+| Webhooks | `POST /razorpay/webhook`, `POST /webhook` (Cashfree) | gateway signature |
+| Interest and requests | `POST /interest`, `POST /requests`, `GET /interest/me`, `GET /requests/me`, `DELETE /interest/notify` | public to count; auth to be notified |
+| Admin | `GET /admin/sales`, `GET /admin/interest`, `GET /admin/requests` | SuperAdmin |
+
+Paper content is JSON in the module's `data/` folder, exported by an offline tool in the AI Service repository. Access, orders and pay links are per pack. Selling is off unless `BOARD_SPRINT_ON_SALE` is set and the gateway uses live keys.
 
 ## Other Modules
 
@@ -358,6 +380,9 @@ Models: `AttendanceDay`, `AttendancePeriod`, `StaffAttendance`, `AbsenteeEvent`,
 |----------|--------|-----|-------------|
 | `/roster` | GET | staff | Students in a section for the register |
 | `/days/mark` | POST | staff | Mark a section's day register (`DRAFT`, `SUBMITTED`, `LOCKED`) |
+| `/absentee-alerts` | GET | staff | The day's parent messages with channel, held and corrected fields, and a summary |
+| `/absentee-alerts/:id/sent` | POST | staff | Mark a message sent by WhatsApp |
+| `/absentee-alerts/held` | POST | staff | `{ schoolId, sectionId, date?, action: release or discard }` |
 | `/days` | GET | staff | One day's register |
 | `/school-day` | GET | staff | Every section's register for a day, optional status filter |
 | `/periods/mark` | POST | staff | Period register (only when period tracking is on) |
@@ -501,7 +526,7 @@ All routes sit behind `auth, isPrincipal`; the school is resolved from the signe
 SuperAdmin-only CRUD for principal accounts (admin panel): `POST /` (create, with school), `GET /get-all`, `PUT /:id`, `DELETE /:id`.
 
 #### Campaigns (`/campaign`, SuperAdmin)
-Email campaign management (SendGrid; sends are batched 300 ms apart to stay under the API rate limit):
+Email campaign management (Brevo or SendGrid; sends are batched 300 ms apart to stay under the API rate limit):
 
 | Endpoint | Method | Who | Description |
 |----------|--------|-----|-------------|
@@ -509,6 +534,8 @@ Email campaign management (SendGrid; sends are batched 300 ms apart to stay unde
 | `/` | POST, GET | SuperAdmin | Create a campaign draft; list campaigns (paginated) |
 | `/:id` | GET, PUT, DELETE | SuperAdmin | Read, edit, delete a draft |
 | `/:id/send` | POST | SuperAdmin | Send the campaign |
+
+A failed campaign records its most common failure reason.
 
 The `unsubscribe` list is honoured by every campaign and transactional send.
 
@@ -521,4 +548,4 @@ The `unsubscribe` list is honoured by every campaign and transactional send.
 | Stats | `GET /public` |
 | Student | `POST /create`, `GET /get-all` |
 
-**Feedback rules.** `POST /feedback` takes `{ name, email?, feedback, source?, category?, context?, replyNumber?, website? }`. `category` is one of `wrong_question`, `app_problem`, `hard_to_understand`, `idea` (an unknown value is stored as empty). `context` holds short strings only: `path`, `questionId`, `sessionId`, `version`, `device` (a summary such as "Android Chrome 126, 390x844", never a raw user agent or IP) and `error` (a message only, no stack); each is cut to its limit. `replyNumber` (a 10-digit mobile, `+91` and spaces accepted) is stored only when the sender is signed in as a Teacher or Principal; for anyone else it is dropped without an error so an edited client cannot store a child's number, and a malformed number from a teacher or principal is `400 INVALID_PHONE`. The limit is 10 an hour per signed-in user and 5 an hour per IP for guests (optional auth runs before the limiter so it knows who is asking). The Google Sheet mirror gets the type in front of the text. The admin inbox filters on `status`, `source` and `category`; `DELETE /admin/:id` removes a message permanently (`400` for a bad id, `404` when not found).
+**Feedback rules.** `PATCH /admin/:id` with `status: resolved` may carry `notify: { message?, link? }` to tell the sender once. `POST /feedback` takes `{ name, email?, feedback, source?, category?, context?, replyNumber?, website? }`. `category` is one of `wrong_question`, `app_problem`, `hard_to_understand`, `idea` (an unknown value is stored as empty). `context` holds short strings only: `path`, `questionId`, `sessionId`, `version`, `device` (a summary such as "Android Chrome 126, 390x844", never a raw user agent or IP) and `error` (a message only, no stack); each is cut to its limit. `replyNumber` (a 10-digit mobile, `+91` and spaces accepted) is stored only when the sender is signed in as a Teacher or Principal; for anyone else it is dropped without an error so an edited client cannot store a child's number, and a malformed number from a teacher or principal is `400 INVALID_PHONE`. The limit is 10 an hour per signed-in user and 5 an hour per IP for guests (optional auth runs before the limiter so it knows who is asking). The Google Sheet mirror gets the type in front of the text. The admin inbox filters on `status`, `source` and `category`; `DELETE /admin/:id` removes a message permanently (`400` for a bad id, `404` when not found).
