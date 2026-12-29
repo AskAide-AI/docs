@@ -13,7 +13,7 @@ sidebar_position: 210
 
 ## Current Status
 
-Vitest and React Testing Library are set up, and the frontend has **177 test files with 1,985 tests** (28 December 2026), all in `src/__tests__/` (no co-located tests). The files guard specific flows and past bugs rather than whole areas. There is no coverage report and no end-to-end suite. Tests run in GitHub Actions: the CI workflow runs lint, tests and the build on every push and pull request to `main` and on Mondays, and the deploy workflow runs the tests again before it uploads a build (a failing test stops the deploy). Some tests also guard the project's lint rules and design tokens (see below).
+Vitest and React Testing Library are set up, and the frontend has **177 test files with 1,985 tests** (28 December 2026), all in `src/__tests__/` (no co-located tests). The files guard specific flows and past bugs rather than whole areas. There is no coverage report and no end-to-end suite. Tests run in GitHub Actions: the CI workflow runs lint, tests and the build on every pull request to `main`, on Mondays and on manual runs. On a push to `main` CI runs lint only, and the deploy workflow runs the tests (in three parallel parts) and the build before it uploads (a failing test stops the deploy). Some tests also guard the project's lint rules and design tokens (see below).
 
 ---
 

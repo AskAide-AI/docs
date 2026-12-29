@@ -34,7 +34,7 @@ This page keeps the ideas that are **not built yet**. Items from the December 20
 | Assignment Creation | ✅ SHIPPED | Teacher quizzes with deadline, time limit, allowed attempts and pass mark; the AI assistant also drafts assignments and worksheets |
 | Custom Content | ✅ SHIPPED | Teachers can write their own questions, with answers and explanations, inside quizzes |
 | Usage Analytics / Analytics Dashboard | ✅ SHIPPED | SuperAdmin `/admin` overview, users, content, engagement and feedback insights |
-| Export Reports | 🟡 PARTLY SHIPPED | Question papers download as PDF; teachers get a printable class report and certificate. Excel export is not built |
+| Export Reports | 🟡 PARTLY SHIPPED | Question papers download as PDF or Word; teachers get a printable class report and certificate; the fee ledger and student list download as CSV. Excel export is not built |
 | Review Past Sessions | ✅ SHIPPED | Session results and answers can be reviewed |
 | Dark Mode and themes | ✅ SHIPPED | Light, Dark and Notebook in **Settings** |
 | PWA Support | ✅ SHIPPED | `vite-plugin-pwa` (auto-update, precached assets) |

@@ -117,7 +117,7 @@ Common issues and solutions when working with the AskAideAI backend.
 1. Check AI Service logs for LLM errors
 2. Verify `AI_ENDPOINT` is set to the AI service base URL (no `/v1` suffix) and `AI_SERVICE_API_KEY` matches
 3. Check if LLM provider API key is valid
-4. Reduce `QUESTION_HARD_CAP` (currently 300)
+4. Reduce `QUESTION_BATCH_SIZE` (questions per run, default 30)
 
 ### A practice selection says "We couldn't make questions for this selection right now"
 **Symptoms:** `status: "failed"` with that message and no new questions
@@ -136,7 +136,7 @@ Common issues and solutions when working with the AskAideAI backend.
 ### Document upload fails
 **Symptoms:** PDF upload returns errors
 **Solutions:**
-1. Check file size is within limits
+1. Check the file is no larger than 50 MB
 2. Verify PDF is not password-protected or corrupted
 3. Check AI Service upload endpoint is reachable
 4. Look for FormData parsing errors in multer

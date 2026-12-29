@@ -17,11 +17,11 @@ sidebar_position: 290
 | Auth | JWT (access + single-use refresh tokens) |
 | Validation | Joi schemas |
 | Caching | In-process cache for the study hierarchy; a shared cache (Redis when `REDIS_URL` is set, else an in-process LRU) for AI insights, leaderboards and daily limits |
-| Scheduling | `node-cron` (badge sweep, daily notifications, keep-alive) |
+| Scheduling | `node-cron` (badge sweep, notifications, absence alerts, demo rebuild, account erasure, payment reconcile, keep-alive) |
 | Email | Brevo or SendGrid HTTPS API |
 | PDF | Puppeteer-core + @sparticuz/chromium |
 | Logging | Winston |
-| Docs | Swagger at `GET /api-docs` |
+| Docs | Swagger at `GET /api-docs` (development only) |
 
 ## Architecture
 
@@ -45,7 +45,7 @@ All endpoints return:
 
 Errors use `AppError` class with global error handler.
 
-## Modules (27 total)
+## Modules (28 total)
 
 | Module | Purpose |
 |--------|---------|
@@ -64,9 +64,10 @@ Errors use `AppError` class with global error handler.
 | `ai-assistant` | Teacher AI content generation |
 | `feedback` | Inline feedback, behavioral prompts, suggestions |
 | `goal` | Daily student goal management |
+| `board-sprint` | Board paper answers, pack purchases, parent pay links, interest and pack requests |
 | `referral` | Invite codes, signup attribution, rewards after the friend answers 3 questions |
 | `challenge` | Challenge-a-friend links: public play without login, claim after signup, results |
-| `notification` | In-app notification bell and the daily 5 pm IST notification job |
+| `notification` | In-app notification bell, phone push, and the daily 5 pm and 7 pm IST notification jobs |
 | `announcement` | SuperAdmin announcements: one message written into the notification bell of every user in the chosen roles or school |
 | `campaign` | SuperAdmin email campaigns and one-click unsubscribe |
 | `demo` | Public demo school: passwordless sign-in for four roles, nightly rebuild |

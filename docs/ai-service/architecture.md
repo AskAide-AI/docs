@@ -18,12 +18,12 @@ Every capability lives in `services/` as a singleton service class. Instances ar
 
 | Service | File | Dependencies |
 |---------|------|-------------|
-| UploadService | `services/upload_service.py` | RAGSystem, MongoDB, QdrantDB |
-| QueryService | `services/query_service.py` | RAGSystem, LLMService |
-| GenerateQuestionService | `services/generate_question_service.py` | LLMService, MongoDB, QdrantDB |
+| UploadService | `services/upload_service.py` | RAGSystem |
+| QueryService | `services/query_service.py` | RAGSystem, LLMService, Redis |
+| GenerateQuestionService | `services/generate_question_service.py` | RAGSystem, LLMService, MongoDB |
 | LLMInsightsService | `services/llm_insights.py` | MongoDB, LLMService |
-| EducationAIAgent | `services/education_ai_agent.py` | LLMService, MongoDB |
-| TopicSyncService | `services/topic_sync_service.py` | MongoDB, QdrantDB |
+| EducationAIAgent | `services/education_ai_agent.py` | RAGSystem, LLMService, MongoDB, Redis |
+| TopicSyncService | `services/topic_sync_service.py` | MongoDB, QdrantDB, LLMService |
 
 ## Database Layer
 
@@ -31,7 +31,7 @@ Every capability lives in `services/` as a singleton service class. Instances ar
 |--------|------|---------|
 | QdrantDB | `db/qdrant_db.py` | Vector storage (collections, upsert, search) |
 | MongoDB | `db/mongo_db.py` | Structured data (chapters, topics) |
-| Redis | `db/redis_db.py` | Pub/sub, caching |
+| Redis | `db/redis_db.py` | Teacher-agent clarification sessions, pub/sub |
 
 ## LLM Layer
 

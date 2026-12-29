@@ -7,7 +7,7 @@ sidebar_position: 500
 # AI Service Quick Reference
 
 > **⚠️ IMPORTANT — Internal Python API Only**
-> All features documented here use the `services.ai` Python module directly via `from services.ai import get_ai_orchestrator`. These are **NOT yet exposed as HTTP API endpoints**. They are fully implemented and ready for Backend integration once API routes are added to `main.py`.
+> All features documented here use the `services.ai` Python module directly via `from services.ai import get_ai_orchestrator`. These are **NOT yet exposed as HTTP API endpoints**. They do **not run as-is**: their LLM calls use a `generate()` method the current LLM providers do not have. Treat the examples below as the intended API, not working code.
 
 ## Cheat Sheet for AI Features
 
@@ -121,7 +121,7 @@ print(f"Difficulty: {recs['recommended_difficulty']}")
 | Deeper thinking | Socratic | Discussion prep |
 | Practice quizzes | Adaptive Questions | Test generation |
 | Smart chunking | Semantic Chunking | Document ingestion |
-| Everything | AI Orchestrator | Production use |
+| Everything | AI Orchestrator | Not used in production |
 
 ---
 
@@ -218,9 +218,6 @@ gen.update_mastery(student_id, concept, correct, time)
 ```python
 try:
     result = orchestrator.enhanced_search(query)
-except LLMServiceUnavailable:
-    # Fallback to basic search
-    result = basic_search(query)
 except Exception as e:
     logger.error(f"AI service error: {e}")
     # Return graceful error

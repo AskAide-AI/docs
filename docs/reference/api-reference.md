@@ -49,6 +49,10 @@ sidebar_position: 620
   - [Demo School](#32-demo-school)
   - [Announcements](#33-announcements)
   - [Board Sprint](#34-board-sprint)
+  - [Session Feedback](#35-session-feedback)
+  - [Principal Dashboard and Accounts](#36-principal-dashboard-and-accounts)
+  - [Student Accounts](#37-student-accounts)
+  - [Email Campaigns](#38-email-campaigns)
 - [AI Service API (`/`)](#ai-service-api)
   - [Document Management](#1-document-management)
   - [Search & RAG](#2-search--rag)
@@ -165,7 +169,7 @@ Login with username (or email) and password.
 }
 ```
 
-**Errors:** 400 (missing fields, user does not exist), 401 (invalid credentials), 429 (too many attempts)
+**Errors:** 400 (validation), 401 (`INVALID_CREDENTIALS`; `NO_LOCAL_PASSWORD` for a Google-only account), 429 (too many attempts)
 
 ---
 
@@ -348,30 +352,33 @@ Change password for logged-in user. Revokes all of the user's refresh tokens.
 }
 ```
 
-**Errors:** 400 (incorrect old password)
+`confirmPassword` must match `newPassword`. Not available in the demo school.
+
+**Errors:** 400 (validation), 401 (incorrect old password), 403 (`DEMO_READ_ONLY`)
 
 ---
 
 #### POST `/reset-password-token`
 
-Request a password reset email.
+Request a password reset email. The link opens `{FRONTEND_URL}/update-password/:token` and is valid for 5 minutes.
+
+**Rate limit:** 5 per 15 minutes (shared with `/reset-password`).
 
 **Request:**
 ```json
-{
-  "email": "john@example.com"
-}
+{ "email": "john@example.com" }
 ```
 
 **Response (200):**
 ```json
 {
   "success": true,
-  "resetPasswordUrl": "http://localhost:5173/reset-password?token=abc123"
+  "message": "Reset password token generated",
+  "data": { "success": true, "message": "Email sent successfully, You can change your password" }
 }
 ```
 
-**Errors:** 404 (email not found)
+**Errors:** 400 (no account with this email)
 
 ---
 
@@ -400,13 +407,23 @@ Reset password with token from email. Revokes all of the user's refresh tokens.
 }
 ```
 
-**Errors:** 400 (invalid/expired token)
+**Errors:** 400 (invalid token, validation), 403 (expired token), 429
+
+---
+
+#### POST `/sendotp`
+
+Email a 6-digit code to an address. Public; 5 per 15 minutes.
+
+**Request:** `{ "email": "john@example.com" }`
+
+**Response (200):** `message` "OTP sent successfully".
 
 ---
 
 #### POST `/verify-email`
 
-Verify email with OTP sent during signup.
+Verify an email address with a code from `/sendotp`. Public; 10 per 15 minutes (shared with `/verify-email-link`).
 
 **Request:**
 ```json
@@ -420,11 +437,12 @@ Verify email with OTP sent during signup.
 ```json
 {
   "success": true,
-  "message": "Email verified successfully"
+  "message": "Email verified successfully",
+  "data": { "success": true, "message": "OTP verified successfully" }
 }
 ```
 
-**Errors:** 400 (invalid OTP), 404 (user not found)
+**Errors:** 400 (code not found, expired or wrong)
 
 ---
 
@@ -439,7 +457,7 @@ Confirm an email address from the link in the signup email (the app page `/verif
 }
 ```
 
-**Response (200):** `{ "verified": true }`
+**Response (200):** `message` "Email confirmed", `data` is `{ "verified": true }`.
 
 **Errors:** 400 `VERIFY_LINK_INVALID` (expired or already used)
 
@@ -449,7 +467,7 @@ Confirm an email address from the link in the signup email (the app page `/verif
 
 Email a new confirmation link to the signed-in user. Requires auth; 3 per hour.
 
-**Response (200):** `{ "sent": true }`, or `{ "alreadyVerified": true }` when `user.emailVerified` is not `false`.
+**Response (200):** `data` is `{ "sent": true }`, or `{ "alreadyVerified": true }` when `user.emailVerified` is not `false`. Not available in the demo school.
 
 ---
 
@@ -486,23 +504,19 @@ Get logged-in user's full profile.
 
 #### PUT `/update`
 
-Update profile fields.
+Update the personal profile fields. All four are written on every call: a field that is left out is cleared. The user name, class and account type cannot be changed here.
 
 **Request:**
 ```json
 {
-  "userName": "john_updated",
-  "class": "64f1a2b3c4d5e6f7a8b9c0d3"
+  "dateOfBirth": "2012-04-18",
+  "about": "I like maths",
+  "contactNumber": "9876543210",
+  "gender": "female"
 }
 ```
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": { "..." : "updated profile" }
-}
-```
+**Response (200):** `message` "Profile updated successfully", `data` is the saved profile.
 
 ---
 
@@ -591,7 +605,7 @@ Soft-delete the account: it is switched off and signed out at once, can be resto
 ```json
 {
   "success": true,
-  "message": "Account deleted successfully"
+  "message": "User deleted successfully"
 }
 ```
 
@@ -603,22 +617,9 @@ Soft-delete the account: it is switched off and signed out at once, can be resto
 
 #### PUT `/display-picture`
 
-Upload profile avatar (multipart/form-data).
+Change the profile picture. The handler reads an uploaded image from `displayPicture`, but the Backend mounts no upload parser for this route at present, so a multipart upload returns `404` "No image found".
 
-**Request:** `multipart/form-data`
-| Field | Type | Required |
-|-------|------|----------|
-| `avatar` | File (image) | Yes |
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "image": "https://res.cloudinary.com/..."
-  }
-}
-```
+**Response (200):** `message` "Profile pic changed successfully".
 
 ---
 
@@ -630,7 +631,7 @@ Remove profile avatar (reverts to default).
 ```json
 {
   "success": true,
-  "message": "Display picture removed"
+  "message": "Profile pic changed successfully"
 }
 ```
 
@@ -672,15 +673,15 @@ Base: `/api/v1/` (routes mounted at `/classes`, `/subjects`, `/chapters`, `/topi
 
 #### GET `/classes`
 
-List all available classes.
+List the active classes used for practice, lowest grade first. Signed in. `?schoolOnly=include` also returns the school-office-only classes.
 
 **Response (200):**
 ```json
 {
   "success": true,
   "data": [
-    { "_id": "64f1...", "name": "Class 6", "order": 6 },
-    { "_id": "64f2...", "name": "Class 7", "order": 7 }
+    { "_id": "64f1...", "name": "6th", "grade": 6, "isActive": true },
+    { "_id": "64f2...", "name": "7th", "grade": 7, "isActive": true }
   ]
 }
 ```
@@ -689,16 +690,14 @@ List all available classes.
 
 #### GET `/subjects`
 
-List all subjects.
+List the active subjects, by name, with `classId` populated (`name`, `grade`). Signed in.
 
 **Response (200):**
 ```json
 {
   "success": true,
-  "data": [
-    { "_id": "64f3...", "name": "Mathematics" },
-    { "_id": "64f4...", "name": "Science" }
-  ]
+  "message": "Subjects fetched successfully",
+  "data": [ { "_id": "64f3...", "name": "Mathematics", "classId": { "_id": "64f1...", "name": "6th", "grade": 6 } } ]
 }
 ```
 
@@ -708,12 +707,13 @@ List all subjects.
 
 Get subjects for a specific class.
 
-**Params:** `classId` — MongoDB ObjectId
+**Params:** `classId` — MongoDB ObjectId. Signed in.
 
 **Response (200):**
 ```json
 {
   "success": true,
+  "message": "Subjects fetched by class successfully",
   "data": [
     { "_id": "64f3...", "name": "Mathematics" },
     { "_id": "64f4...", "name": "Science" }
@@ -725,7 +725,9 @@ Get subjects for a specific class.
 
 #### GET `/study/configuration`
 
-Get full class → subject → chapter hierarchy for the study flow.
+The full class → subject → chapter tree for the study flow. No auth.
+
+**Query:** `?classIds=<id>,<id>` (optional)
 
 **Response (200):**
 ```json
@@ -734,14 +736,15 @@ Get full class → subject → chapter hierarchy for the study flow.
   "data": [
     {
       "_id": "64f1...",
-      "name": "Class 6",
+      "name": "6th",
+      "grade": 6,
       "subjects": [
         {
           "_id": "64f3...",
           "name": "Mathematics",
+          "code": "...",
           "chapters": [
-            { "_id": "64c1...", "title": "Number System" },
-            { "_id": "64c2...", "title": "Algebra" }
+            { "_id": "64c1...", "name": "Number System", "description": "...", "order": 1, "isStartable": true }
           ]
         }
       ]
@@ -752,82 +755,67 @@ Get full class → subject → chapter hierarchy for the study flow.
 
 ---
 
+#### GET `/study/filter`
+
+Signed in. The classes that have at least one chapter with questions, each with its subjects (`_id`, `name`, `code`) but no chapters. Takes the same `classIds` query. `data` is an array.
+
+---
+
 #### POST `/chapters`
 
-Create a new chapter.
+Create a chapter. **SuperAdmin.**
 
-**Request:**
+**Request:** `name` (1–200), `classId`, `subjectId` and `order` (integer, 1 or more) are required.
 ```json
 {
-  "title": "Number System",
+  "name": "Number System",
   "classId": "64f1a2b3c4d5e6f7a8b9c0d1",
-  "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3"
+  "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3",
+  "order": 1
 }
 ```
 
-**Response (201):**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "64c1a2b3c4d5e6f7a8b9c0d1",
-    "title": "Number System",
-    "classId": "64f1...",
-    "subjectId": "64f3...",
-    "createdAt": "2024-06-20T14:22:00.000Z"
-  }
-}
-```
+**Response (201):** `message` "Chapter created successfully", `data` is the chapter.
 
 ---
 
 #### POST `/chapters/create-with-pdf`
 
-Upload a chapter with a PDF for RAG indexing (multipart/form-data).
+Upload a chapter PDF for RAG indexing (multipart/form-data). **SuperAdmin.**
 
 **Request:** `multipart/form-data`
 | Field | Type | Required |
 |-------|------|----------|
-| `file` | PDF file | Yes |
-| `chapterId` | String (ObjectId) | Yes |
+| `pdf` | PDF file (up to 50 MB; the AI Service accepts up to 10 MB) | Yes |
+| `chapter_id` | String (ObjectId) of an existing chapter | Either this or the three below |
+| `chapter_name`, `class_id`, `subject_id` | String | To create the chapter (or reuse one with the same name) |
 
-**Response (202):**
-```json
-{
-  "success": true,
-  "message": "PDF uploaded and ingestion started",
-  "task_id": "task_abc123def456"
-}
-```
+**Response (201):** `data` is the chapter. `message` reads "Chapter processed …" and says whether the AI Service accepted the file (or that this is a re-upload).
 
-Use `POST /chapters/check-rag-status` or `GET /v1/upload-status/{task_id}` to poll processing status.
+**Errors:** 400 (`MISSING_FIELDS`, `MISSING_FILE`, `SCHOOL_ONLY_CLASS`), 404 (`CLASS_NOT_FOUND`, `SUBJECT_NOT_FOUND`)
 
 ---
 
 #### POST `/chapters/check-rag-status`
 
-Check if a chapter's PDF has been indexed in Qdrant.
+Check which chapters' PDFs are indexed in the vector database. Signed in.
 
-**Request:**
+**Request:** all three are required.
 ```json
 {
-  "chapterId": "64c1a2b3c4d5e6f7a8b9c0d1"
+  "classId": "64f1a2b3c4d5e6f7a8b9c0d1",
+  "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3",
+  "chapterIds": ["64c1a2b3c4d5e6f7a8b9c0d1"]
 }
 ```
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "indexed": true
-}
-```
+**Response (200):** `message` "RAG status checked successfully", `data` is an array of `{ chapterId, found, status }` (`status` is `success` or `error`, with `details` on error).
 
 ---
 
 #### GET `/chapters/class/:classId/subject/:subjectId`
 
-Get chapters filtered by class and subject.
+The active chapters of a class and subject, in book order. No auth.
 
 **Params:** `classId`, `subjectId` — MongoDB ObjectIds
 
@@ -836,8 +824,8 @@ Get chapters filtered by class and subject.
 {
   "success": true,
   "data": [
-    { "_id": "64c1...", "title": "Number System" },
-    { "_id": "64c2...", "title": "Algebra" }
+    { "_id": "64c1...", "name": "Number System", "order": 1, "isStartable": true, "...": "..." },
+    { "_id": "64c2...", "name": "Algebra", "order": 2, "isStartable": false, "...": "..." }
   ]
 }
 ```
@@ -846,56 +834,43 @@ Get chapters filtered by class and subject.
 
 #### DELETE `/chapters`
 
-Delete a chapter (also removes from vector DB).
+Delete chapters and their topic links, and remove their documents from the vector database. **SuperAdmin.**
 
 **Request:**
 ```json
 {
-  "chapterId": "64c1a2b3c4d5e6f7a8b9c0d1"
+  "classId": "64f1a2b3c4d5e6f7a8b9c0d1",
+  "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3",
+  "chapterIds": ["64c1a2b3c4d5e6f7a8b9c0d1"]
 }
 ```
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "message": "Chapter deleted successfully"
-}
-```
+**Response (200):** `data` is `{ total, deleted, failed, errors[] }`.
 
 ---
 
 #### POST `/topic`
 
-Create a topic within a chapter.
+Create a topic. Teacher (or SuperAdmin). A topic is attached to a chapter with `/topic/create-topic-mapping`.
 
-**Request:**
+**Request:** `title` and `slug` (1–300) are required; `description`, `keywords[]` and `status` (`active` | `inactive`) are optional.
 ```json
-{
-  "title": "Natural Numbers",
-  "chapterId": "64c1a2b3c4d5e6f7a8b9c0d1",
-  "classId": "64f1a2b3c4d5e6f7a8b9c0d1",
-  "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3"
-}
+{ "title": "Natural Numbers", "slug": "natural-numbers" }
 ```
 
-**Response (201):**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "64t1a2b3c4d5e6f7a8b9c0d1",
-    "title": "Natural Numbers",
-    "chapterId": "64c1..."
-  }
-}
-```
+**Response (201):** `message` "Topic created successfully", `data` is the topic.
+
+---
+
+#### POST `/topic/create-topic-mapping`
+
+Attach a topic to a chapter. Teacher (or SuperAdmin). Body: `chapterId`, `topicId`, `classId`, `subjectId`, `order` (integer, 1 or more), all required. **Response (201):** `data` is the mapping.
 
 ---
 
 #### GET `/topic/get-topics-by-chapter/:chapterId`
 
-Get all topics for a chapter.
+Get all topics for a chapter. Signed in.
 
 **Params:** `chapterId` — MongoDB ObjectId
 
@@ -904,8 +879,7 @@ Get all topics for a chapter.
 {
   "success": true,
   "data": [
-    { "_id": "64t1...", "title": "Natural Numbers" },
-    { "_id": "64t2...", "title": "Whole Numbers" }
+    { "_id": "64m1...", "chapterId": "64c1...", "order": 1, "topicId": { "_id": "64t1...", "title": "Natural Numbers", "slug": "natural-numbers" } }
   ]
 }
 ```
@@ -920,60 +894,47 @@ Base: `/api/v1/questions/`
 
 #### POST `/`
 
-Create a single question.
+Create a single question. Teacher (or SuperAdmin).
 
-**Request:**
+**Request:** `chapterId`, `questionText` (5 characters or more), `correctAnswer`, `explanation`, `questionType` (`mcq` | `fillblanks`) and `difficulty` (`Easy` | `Medium` | `Hard`) are required; `options[]` and `topicIds[]` are optional.
 ```json
 {
-  "question": "What is the HCF of 12 and 18?",
+  "chapterId": "64c1a2b3c4d5e6f7a8b9c0d1",
+  "questionText": "What is the HCF of 12 and 18?",
   "options": ["2", "3", "4", "6"],
   "correctAnswer": "6",
-  "questionType": "MCQ",
-  "difficulty": "medium",
-  "topicId": "64t1a2b3c4d5e6f7a8b9c0d1",
-  "chapterId": "64c1a2b3c4d5e6f7a8b9c0d1",
-  "classId": "64f1a2b3c4d5e6f7a8b9c0d1",
-  "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3"
+  "explanation": "6 is the largest number that divides both.",
+  "questionType": "mcq",
+  "difficulty": "Medium"
 }
 ```
 
-**Response (201):**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "64q1a2b3c4d5e6f7a8b9c0d1",
-    "question": "What is the HCF of 12 and 18?",
-    "options": ["2", "3", "4", "6"],
-    "correctAnswer": "6",
-    "questionType": "MCQ",
-    "difficulty": "medium"
-  }
-}
-```
+**Response (201):** `message` "Question created successfully", `data` is the question.
 
 ---
 
 #### GET `/questions/chapter/:chapterId`
 
-Get all questions for a chapter.
+All questions of a chapter, newest first. Signed in. Two narrower forms filter the list:
 
-**Params:** `chapterId` — MongoDB ObjectId
+- `GET /questions/chapter/:chapterId/type/:questionType`
+- `GET /questions/chapter/:chapterId/type/:questionType/difficulty/:difficulty`
 
-**Query params:** `?type=MCQ&difficulty=easy&limit=50`
+`questionType` is `mcq` or `fillblanks`; `difficulty` is `Easy`, `Medium` or `Hard`.
 
 **Response (200):**
 ```json
 {
   "success": true,
+  "message": "Questions fetched successfully",
   "data": [
     {
       "_id": "64q1...",
-      "question": "What is the HCF of 12 and 18?",
+      "questionText": "What is the HCF of 12 and 18?",
       "options": ["2", "3", "4", "6"],
       "correctAnswer": "6",
-      "questionType": "MCQ",
-      "difficulty": "medium"
+      "questionType": "mcq",
+      "difficulty": "Medium"
     }
   ]
 }
@@ -985,28 +946,38 @@ Get all questions for a chapter.
 
 Smart batch fetch — returns questions **not yet answered** in the given session.
 
-**Params:** `chapterId`, `questionType`, `difficulty`, `sessionId`
+**Params:** `chapterId`, `questionType` (`mcq` | `fillblanks`), `difficulty` (`Easy` | `Medium` | `Hard`), `sessionId`. Signed in.
 
-**Query:** `?limit=10`
+**Query:** `?limit=10` (default 10); `retry=true` after a failed generation
 
-**Response (200):**
+**Response (200):** the batch sits in `data.data`; options are shuffled.
 ```json
 {
   "success": true,
-  "data": [
-    {
-      "_id": "64q1...",
-      "question": "What is the HCF of 12 and 18?",
-      "options": ["2", "3", "4", "6"],
-      "correctAnswer": "6",
-      "questionType": "MCQ",
-      "difficulty": "medium"
-    }
-  ]
+  "message": "Questions batch fetched successfully",
+  "data": {
+    "success": true,
+    "data": [
+      {
+        "_id": "64q1...",
+        "questionText": "What is the HCF of 12 and 18?",
+        "options": ["2", "3", "4", "6"],
+        "correctAnswer": "6",
+        "questionType": "mcq",
+        "difficulty": "Medium"
+      }
+    ]
+  }
 }
 ```
 
-When the bank has too few questions and new ones are being written, the response has `data: []`, `status: "generating"` and a `stage` (`starting`, `writing` or `saving`) so the app can show what is happening; poll again. A generation job that stops reporting progress for about 90 seconds is treated as dead and restarted.
+When no unanswered question is left and new ones are being written, the inner object is `data: []`, `status: "generating"`, with a `message` and, while a job reports it, a `stage` (`starting`, `writing` or `saving`); poll again. `status: "failed"` means there is nothing to generate from (no chapter content) or nothing left in the demo school. A generation job that stops reporting progress for about 90 seconds is treated as dead and restarted.
+
+---
+
+#### GET `/questions/public-batch/chapter/:chapterId`
+
+**No auth.** Up to 3 random multiple-choice questions of a chapter, with answers, for trying practice before signing up. `data` is the array.
 
 ---
 
@@ -1045,11 +1016,13 @@ When the bank has too few questions and new ones are being written, the response
 
 #### POST `/questions/generate/chapter/:chapterId`
 
-**Auth: Teacher/Admin.** Fire-and-forget trigger from the admin panel to generate questions for a chapter (MCQ × Easy/Medium/Hard) in the background. Requires the chapter to already have topics.
+**Auth: Teacher or SuperAdmin.** Fire-and-forget trigger that generates questions for a chapter (MCQ × Easy/Medium/Hard) in the background. Requires the chapter to already have topics.
 
 **Params:** `chapterId` — MongoDB ObjectId
 
-**Response (200):** generation started (or already running). Returns `409` if the chapter has no topics yet.
+**Response (200):** `data` is `{ chapterId, chapterName, started[], skipped[], existingCount, message }`; `skipped` lists combinations already running.
+
+**Errors:** 404 (`NOT_FOUND`), 409 (`NO_TOPICS`)
 
 ---
 
@@ -1122,23 +1095,23 @@ If nothing is started, `message` reads "Nothing to start: every chapter with top
 
 Base: `/api/v1/sessions/`
 
-Sessions are private to their owner. `GET /sessions/user/:userId` and `GET /sessions/last-incomplete/:userId` need `:userId` to be the signed-in user; reading, ending or sharing a session needs it to be theirs. A SuperAdmin may access any. Other callers get `403`.
+Signed in. Sessions are private to their owner. `GET /sessions/user/:userId` and `GET /sessions/last-incomplete/:userId` need `:userId` to be the signed-in user; reading, ending or sharing a session needs it to be theirs. A SuperAdmin may access any. Other callers get `403`.
 
 ---
 
 #### POST `/sessions`
 
-Start a new practice session.
+Start a practice session for the signed-in user (the user id comes from the token).
 
-**Request:**
+**Request:** all fields except `chapterId` are required.
 ```json
 {
-  "userId": "64f1a2b3c4d5e6f7a8b9c0d1",
   "classId": "64f1a2b3c4d5e6f7a8b9c0d2",
   "subject": "Mathematics",
   "chapter": "Number System",
-  "questionType": "MCQ",
-  "difficulty": "medium"
+  "chapterId": "64c1a2b3c4d5e6f7a8b9c0d4",
+  "questionType": "mcq",
+  "difficulty": "Medium"
 }
 ```
 
@@ -1146,50 +1119,40 @@ Start a new practice session.
 ```json
 {
   "success": true,
+  "message": "Session created successfully",
   "data": {
     "_id": "64s1a2b3c4d5e6f7a8b9c0d1",
     "userId": "64f1...",
     "classId": "64f1...",
     "subject": "Mathematics",
     "chapter": "Number System",
-    "questionType": "MCQ",
-    "difficulty": "medium",
-    "status": "in-progress",
+    "questionType": "mcq",
+    "difficulty": "Medium",
     "score": 0,
-    "totalQuestions": 0,
-    "createdAt": "2024-06-20T14:22:00.000Z"
+    "totalcorrectquestions": 0,
+    "totalquestions": 0,
+    "createdAt": "2026-10-10T09:00:00.000Z"
   }
 }
 ```
+
+A session has no `status` field: it is finished once `endedAt` is set.
+
+**Errors:** 400 (`MISSING_FIELDS`, `CHAPTER_NOT_STARTABLE`), 403 (`UNAUTHORIZED`: a school student practising another class)
 
 ---
 
 #### DELETE `/sessions`
 
-Delete a session and its answers.
+**SuperAdmin only.** Deletes **every** session. No body.
 
-**Request:**
-```json
-{
-  "sessionId": "64s1a2b3c4d5e6f7a8b9c0d1"
-}
-```
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "message": "Session deleted"
-}
-```
+**Response (200):** `message` "All sessions deleted", `data` is `{ deletedCount }`.
 
 ---
 
 #### GET `/sessions/user/:userId`
 
-Get a user's sessions, newest first, paginated (`pagination` sits next to `data`).
-
-**Params:** `userId`
+A user's sessions, newest first, paginated (`pagination` sits next to `data`).
 
 **Query:** `?page=1&limit=20&period=week&answered=1`
 
@@ -1199,236 +1162,136 @@ Get a user's sessions, newest first, paginated (`pagination` sits next to `data`
 | `period` | Optional: `today`, `week` (the last 7 days including today) or `month` (the last 30). Days are IST calendar days |
 | `answered` | `1` drops sessions with no answered questions |
 
-`pagination.totalItems` counts the same filtered rows, so the count and the list agree.
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "_id": "64s1...",
-      "subject": "Mathematics",
-      "chapter": "Number System",
-      "status": "in-progress",
-      "score": 5,
-      "totalQuestions": 10,
-      "createdAt": "2024-06-20T14:22:00.000Z"
-    }
-  ]
-}
-```
+**Response (200):** `message` "User sessions fetched successfully", `data` is an array of sessions and `pagination` is `{ currentPage, totalPages, totalItems, itemsPerPage }`. `totalItems` counts the same filtered rows.
 
 ---
 
 #### PATCH `/sessions/:id/end`
 
-End a session with final score.
-
-**Params:** `id` — session MongoDB ObjectId
+End a session. The score and question count are computed from the saved answers; the body values are used only when the session has none.
 
 **Request:**
 ```json
-{
-  "score": 8,
-  "totalquestions": 10
-}
+{ "score": 8, "totalquestions": 10 }
 ```
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "64s1...",
-    "status": "completed",
-    "score": 8,
-    "totalQuestions": 10,
-    "completedAt": "2024-06-20T14:45:00.000Z"
-  }
-}
-```
+**Response (200):** `message` "Session ended successfully", `data` is the session with `endedAt`, `score`, `totalcorrectquestions` and `totalquestions`.
+
+**Errors:** 403 (`UNAUTHORIZED`), 404 (`SESSION_NOT_FOUND`)
 
 ---
 
 #### GET `/sessions/:id`
 
-Get full session details.
+**Response (200):** `message` "Session fetched successfully", `data` is the session.
 
-**Params:** `id`
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "64s1...",
-    "userId": "64f1...",
-    "subject": "Mathematics",
-    "chapter": "Number System",
-    "questionType": "MCQ",
-    "difficulty": "medium",
-    "status": "completed",
-    "score": 8,
-    "totalQuestions": 10,
-    "createdAt": "2024-06-20T14:22:00.000Z",
-    "completedAt": "2024-06-20T14:45:00.000Z"
-  }
-}
-```
+**Errors:** 403, 404 (`SESSION_NOT_FOUND`)
 
 ---
 
 #### GET `/sessions/last-incomplete/:userId`
 
-Get the most recent incomplete session for resuming.
+The most recent session without `endedAt`, for resuming.
 
-**Params:** `userId`
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "64s1...",
-    "status": "in-progress",
-    "subject": "Mathematics",
-    "chapter": "Number System",
-    "score": 3,
-    "totalQuestions": 10
-  }
-}
-```
-
-**Response (200, no incomplete):**
-```json
-{
-  "success": true,
-  "data": null
-}
-```
+**Response (200):** `data` is `{ _id, sessionId, userId, subjectId, chapterId, classId, subject, chapter, difficulty, questionType, startedAt, answeredCount }` (fields a session does not store are absent), or `null` with `message` "No incomplete sessions".
 
 ---
 
 #### GET `/sessions/:id/share`
 
-Get shareable card data for a completed session.
-
-**Params:** `id`
+Share card data for a finished session.
 
 **Response (200):**
 ```json
 {
   "success": true,
+  "message": "Share card data fetched successfully",
   "data": {
-    "userName": "john",
-    "subject": "Mathematics",
-    "chapter": "Number System",
-    "score": 8,
-    "totalQuestions": 10,
-    "percentage": 80,
-    "date": "2024-06-20"
+    "sessionId": "64s1...",
+    "user": { "name": "John Doe", "userName": "john", "image": "https://..." },
+    "session": {
+      "subject": "Mathematics",
+      "chapter": "Number System",
+      "difficulty": "Medium",
+      "questionType": "mcq",
+      "score": 8,
+      "totalQuestions": 10,
+      "percentage": 80,
+      "completedAt": "2026-10-10T09:15:00.000Z"
+    },
+    "performance": { "...": "..." },
+    "shareText": "I scored 8/10 (80%) in Mathematics - Number System on AskAide AI!"
   }
 }
 ```
+
+**Errors:** 400 (`SESSION_NOT_COMPLETED`), 403, 404
 
 ---
 
 #### GET `/sessions/:id/share-image`
 
-Generate a shareable image for the session.
+The same card as a PNG download.
 
-**Params:** `id`
-
-**Response (200):** Image binary (PNG)
+**Errors:** 400, 403, 404, 500 (`IMAGE_GENERATION_FAILED`)
 
 ---
 
 ### 6. User Answers
 
-Base: `/api/v1/user-answers/`
+Base: `/api/v1/user-answers/` — signed in.
 
 ---
 
 #### POST `/user-answers/batch`
 
-Submit a batch of answers for a session.
+Save 1 to 10 answers. An answer already saved for the same session and question is ignored.
 
-**Request:**
+**Request:** every field shown is required in each answer.
 ```json
 {
-  "sessionId": "64s1a2b3c4d5e6f7a8b9c0d1",
-  "userId": "64f1a2b3c4d5e6f7a8b9c0d1",
   "answers": [
     {
+      "userId": "64f1a2b3c4d5e6f7a8b9c0d1",
+      "sessionId": "64s1a2b3c4d5e6f7a8b9c0d1",
       "questionId": "64q1a2b3c4d5e6f7a8b9c0d1",
+      "selectedOption": "D",
       "selectedAnswer": "6",
       "isCorrect": true,
-      "timeTaken": 15
-    },
-    {
-      "questionId": "64q2a2b3c4d5e6f7a8b9c0d2",
-      "selectedAnswer": "3",
-      "isCorrect": false,
-      "timeTaken": 22
+      "timeSpent": 15,
+      "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3",
+      "chapterId": "64c1a2b3c4d5e6f7a8b9c0d4",
+      "difficulty": "medium",
+      "batchNumber": 1,
+      "sessionSequence": 1
     }
   ]
 }
 ```
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "submitted": 2,
-    "correct": 1,
-    "incorrect": 1
-  }
-}
-```
+`difficulty` is `easy`, `medium` or `hard`.
+
+**Response (201):** `message` "Answers batch submitted successfully", `data` is the array of newly saved answers.
+
+**Errors:** 400 (`INVALID_BATCH_SIZE`, `MISSING_FIELDS`)
 
 ---
 
 #### GET `/user-answers/session/:sessionId`
 
-Get all answers for a session.
+All answers of one of your sessions, oldest first, with `questionId` and `sessionId` populated. A SuperAdmin may read any.
 
-**Params:** `sessionId`
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "_id": "64ua1...",
-      "questionId": "64q1...",
-      "selectedAnswer": "6",
-      "isCorrect": true,
-      "timeTaken": 15
-    }
-  ]
-}
-```
+**Errors:** 403 (`UNAUTHORIZED`), 404 (`SESSION_NOT_FOUND`)
 
 ---
 
 #### GET `/user-answers/user/:userId`
 
-Get all answers for a user (across sessions). Only the user themself or a SuperAdmin (`403 NOT_YOUR_DATA` otherwise).
+A user's answers across sessions, newest first. Only the user themself or a SuperAdmin (`403 NOT_YOUR_DATA` otherwise).
 
-**Params:** `userId`
+**Query:** `?subjectId=&chapterId=&startDate=&endDate=&page=1&limit=50` (all optional)
 
-**Query:** `?limit=100&sort=-createdAt`
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [ "..." ]
-}
-```
+**Response (200):** `data` is `{ answers: [...], pagination: { currentPage, totalPages, totalItems, itemsPerPage } }`.
 
 ---
 
@@ -1818,34 +1681,27 @@ There are 21 badges (practice, study time, streaks, time of day, subjects, chall
 
 #### POST `/badges/check`
 
-Check and award any newly earned badges. The session and quiz result screens call it, then show the new badges; the badges also go into the notification bell, already marked read.
+Check and award any newly earned badges for the signed-in user. The session and quiz result screens call it, then show the new badges; the badges also go into the notification bell, already marked read.
 
-**Request:**
+**Request** (all optional):
 ```json
 {
-  "userId": "64f1a2b3c4d5e6f7a8b9c0d1",
   "sessionId": "64s1a2b3c4d5e6f7a8b9c0d1",
   "score": 8,
   "totalQuestions": 10
 }
 ```
 
-Only `userId` is required.
-
 **Response (200):**
 ```json
 {
   "success": true,
   "message": "Badge check completed",
-  "data": [
-    { "badgeId": "perfect_score", "title": "Perfect Score" }
-  ]
+  "data": [ { "badgeId": "perfect_score", "title": "Perfect Score" } ]
 }
 ```
 
 `data` lists only the badges awarded by this call (empty when none).
-
-**Errors:** 400 (missing `userId`)
 
 ---
 
@@ -1901,18 +1757,14 @@ Top 10 for one subject, **all-time**.
 
 #### GET `/goals`
 
-Get current user's daily goal.
+The signed-in user's daily question goal. The count resets each day (IST).
 
 **Response (200):**
 ```json
 {
   "success": true,
-  "data": {
-    "dailyQuestionGoal": 20,
-    "todayCompleted": 12,
-    "remaining": 8,
-    "met": false
-  }
+  "message": "Goal fetched",
+  "data": { "dailyGoal": 20, "currentProgress": 12, "remaining": 8, "completed": false, "percentComplete": 60 }
 }
 ```
 
@@ -1920,24 +1772,16 @@ Get current user's daily goal.
 
 #### PUT `/goals`
 
-Update daily goal.
+Change the daily goal (5–200 questions).
 
 **Request:**
 ```json
-{
-  "dailyQuestionGoal": 30
-}
+{ "dailyGoal": 30 }
 ```
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "dailyQuestionGoal": 30
-  }
-}
-```
+**Response (200):** `message` "Goal updated", `data` has the same shape as `GET /goals`.
+
+**Errors:** 400 (missing or out of range)
 
 ---
 
@@ -1963,7 +1807,7 @@ The signed-in user's invite code, link, rewards and friends. Opening it also set
     "referralCode": "K7QM2P",
     "referralLink": "https://askaide.in/signup?ref=K7QM2P",
     "shareText": "AskAide try karo 📚 ... https://askaide.in/signup?ref=K7QM2P",
-    "activationAnswers": 10,
+    "activationAnswers": 3,
     "totalReferrals": 3,
     "activeReferrals": 1,
     "totalRewards": 1,
@@ -1973,7 +1817,7 @@ The signed-in user's invite code, link, rewards and friends. Opening it also set
       { "count": 3, "badgeId": "squad_leader", "title": "Squad Leader", "reached": false },
       { "count": 5, "badgeId": "class_captain", "title": "Class Captain", "reached": false }
     ],
-    "referredBy": { "name": "Riya", "activated": false, "answered": 6 },
+    "referredBy": { "name": "Riya", "activated": false, "answered": 2 },
     "referrals": [
       { "name": "Kabir", "joinedAt": "2026-10-09T08:00:00.000Z", "source": "challenge", "status": "active", "rewardClaimed": true },
       { "name": "Meera", "joinedAt": "2026-10-08T12:30:00.000Z", "source": "link", "status": "joined", "rewardClaimed": false }
@@ -3832,103 +3676,81 @@ Base: `/api/v1/ai-assistant/`
 
 #### POST `/` — Generate Content
 
-Generate teaching content via AI.
+Generate teaching content via the AI Service.
 
-**Request:**
+**Request:** `prompt` is required; the rest are optional.
 ```json
 {
   "prompt": "Create a worksheet on fractions for Class 7",
-  "responses": [],
+  "responses": {},
   "sessionId": "optional-session-id",
   "classId": "64f1a2b3c4d5e6f7a8b9c0d2",
-  "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3"
+  "subjectId": "64f3a2b3c4d5e6f7a8b9c0d3",
+  "chapterId": "64c1a2b3c4d5e6f7a8b9c0d4"
 }
 ```
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "response": "Here is a worksheet on fractions...",
-    "suggestions": [
-      "Add visual fraction models",
-      "Include word problems"
-    ],
-    "sessionId": "64ais1..."
-  }
-}
-```
+**Response (200):** `data` is one of:
+
+- content: `{ needsClarification: false, content, metadata, taskType, generationId }`
+- a question back to the teacher: `{ needsClarification: true, sessionId, taskDetected, topicsIdentified, clarification }`
+- a short reply to a message that is not a request (thanks, abuse, gibberish, off-topic): `{ needsClarification: false, replyOnly: true, messageKind }`, with the reply in `message`
+
+**Errors:** 400 (generation failed), 429 (`AI_DAILY_LIMIT`), 502 (`AI_SERVICE_ERROR`), 503 (`AI_NOT_CONFIGURED`), 504 (`AI_TIMEOUT`)
 
 ---
 
 #### POST `/continue` — Continue Clarification
 
-Continue a multi-turn clarification conversation.
+Answer the clarification questions of an earlier call.
 
-**Request:**
-```json
-{
-  "sessionId": "64ais1...",
-  "message": "Make it more challenging for advanced students"
-}
-```
+**Request:** `sessionId` is required; `responses`, `classId`, `subjectId` and `chapterId` are optional.
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "response": "Updated worksheet with advanced problems...",
-    "sessionId": "64ais1..."
-  }
-}
-```
+**Response (200):** content or a further clarification, as for `POST /`.
+
+---
+
+#### POST `/stream` — Streamed Generation
+
+Same body as `POST /`. The response is a Server-Sent Events stream passed through from the AI Service.
 
 ---
 
 #### GET `/classes` — Get Teacher's Classes
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [
-    { "_id": "64f1...", "name": "Class 7" },
-    { "_id": "64f2...", "name": "Class 8" }
-  ]
-}
-```
+**Response (200):** `data` is `{ classes: [{ class_id, class_name, subject_id, subject_name }] }`.
 
 ---
 
 #### GET `/tasks` — Available AI Tasks
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [
-    { "id": "worksheet", "name": "Generate Worksheet" },
-    { "id": "quiz", "name": "Create Quiz" },
-    { "id": "lesson-plan", "name": "Lesson Plan" },
-    { "id": "explanation", "name": "Topic Explanation" }
-  ]
-}
-```
+**Response (200):** `data` is `{ tasks: [{ id, name, description, icon }] }` (`quiz`, `paper`, `assignment`, `notes`, `worksheet`).
 
 ---
 
 #### GET `/health` — AI Assistant Health Check
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "status": "healthy",
-  "llmProvider": "openrouter"
-}
-```
+**Response (200):** `data` is `{ "status": "healthy", "agent": "education_ai_agent" }`, or `{ status: "unhealthy" | "unavailable", message }`.
+
+---
+
+#### GET `/export/:generationId` — Download as PDF
+
+A PDF of one of your own generations.
+
+**Errors:** 403 (`ACCESS_DENIED`), 404 (`GENERATION_NOT_FOUND`)
+
+---
+
+#### Conversations (chat history)
+
+| Method | Route | Body / Query | Response `data` |
+|--------|-------|--------------|-----------------|
+| POST | `/conversations` | `{ title? }` (default "New Chat") | `{ conversation }` |
+| GET | `/conversations?limit=50` | query | `{ conversations }` |
+| GET | `/conversations/:conversationId/messages` | none | `{ messages }` |
+| POST | `/conversations/:conversationId/messages` | `{ role, content }` | `{ message }` |
+| DELETE | `/conversations/:conversationId` | none | none |
 
 ---
 
@@ -4126,199 +3948,120 @@ Base: `/api/v1/inline-feedback/`
 
 #### POST `/`
 
-Submit inline feedback (thumbs up/down with optional context).
+A thumbs up or down on one feature. Signed in. One reaction is kept per user and feature; a new one replaces it.
 
 **Request:**
 ```json
 {
-  "feature": "question-generation",
-  "reaction": "thumbs_up",
-  "context": {
-    "questionId": "64f1...",
-    "type": "mcq",
-    "difficulty": "hard"
-  }
+  "feature": "question_explanation",
+  "reaction": "positive",
+  "context": { "questionId": "64f1..." }
 }
 ```
 
-**Response (201):**
-```json
-{
-  "success": true,
-  "message": "Feedback recorded"
-}
-```
+`feature` is `question_explanation`, `performance_graph`, `daily_challenge`, `ai_assistant` or `achievement`; `reaction` is `positive` or `negative`; `context` is optional.
 
-**Errors:** 429 (rate limited — 10/min)
+**Response (201):** `message` "Feedback recorded", `data` is `{ id }`.
+
+**Errors:** 400, 429 (10 per minute)
 
 ---
 
 #### GET `/sentiment/:feature`
 
-Get sentiment breakdown for a feature (Teacher/Principal).
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "feature": "question-generation",
-    "thumbs_up": 142,
-    "thumbs_down": 18,
-    "total": 160
-  }
-}
-```
+One feature's totals. Teacher or Principal. `data` is `{ feature, total, positive, negative, positivePct }`.
 
 ---
 
 #### GET `/sentiment`
 
-Get sentiment across all features (SuperAdmin).
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "question-generation": { "thumbs_up": 142, "thumbs_down": 18 },
-    "ai-agent": { "thumbs_up": 89, "thumbs_down": 5 }
-  }
-}
-```
+Every feature's totals. SuperAdmin. `data` is an array of the same items.
 
 ---
 
 ### 17. Behavioral Prompt
 
-Base: `/api/v1/behavioral-prompt/`
+Base: `/api/v1/behavioral-prompt/` — signed in.
 
 ---
 
 #### GET `/check`
 
-Check if user should receive a behavioral prompt. Returns signal score and reason.
+Should the app ask this user how things are going?
 
 **Response (200):**
 ```json
 {
   "success": true,
-  "shouldPrompt": true,
-  "signalScore": 0.72,
-  "reason": "rapid_skipping"
+  "message": null,
+  "data": { "shouldPrompt": true, "signalScore": 60, "reason": "accuracy_drop" }
 }
 ```
+
+`signalScore` is 0–100. `reason` is `multiple_signals`, `accuracy_drop`, `engagement_change`, `cooldown`, `error` or `null`.
 
 ---
 
 #### POST `/dismiss`
 
-Record that a behavioral prompt was dismissed.
+Record that the prompt was dismissed. No body. **Response (200):** `message` "Prompt dismissed".
 
-**Request:**
-```json
-{
-  "promptId": "64f1..."
-}
-```
+---
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "message": "Dismissal recorded"
-}
-```
+#### GET `/trend/:userId`
+
+`data` is `{ trend: "declining" | "stable" | "improving", signalScore }`. Own data only (SuperAdmin may read any).
 
 ---
 
 ### 18. Suggestions / Feature Requests
 
-Base: `/api/v1/suggestions/`
+Base: `/api/v1/suggestions/` — signed in.
+
+Status is `under_review` (new), `planned`, `in_progress`, `shipped` or `declined`.
 
 ---
 
 #### POST `/`
 
-Submit a feature request.
+Submit a request. `title` (up to 120 characters), `description` (up to 2000) and `category` (`bug`, `feature` or `improvement`) are required.
 
-**Request:**
 ```json
-{
-  "title": "Dark mode",
-  "description": "Add a dark mode toggle",
-  "category": "ui"
-}
+{ "title": "Dark mode", "description": "Add a dark mode toggle", "category": "feature" }
 ```
 
-**Response (201):**
-```json
-{
-  "success": true,
-  "data": {
-    "_id": "64f1...",
-    "title": "Dark mode",
-    "upvotes": 0,
-    "status": "new"
-  }
-}
-```
+**Response (201):** `message` "Suggestion submitted", `data` is `{ id }`.
 
 ---
 
 #### POST `/:id/upvote`
 
-Toggle upvote on a suggestion.
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "upvoted": true
-}
-```
+Toggle your upvote. `data.upvoted` says whether it is now on.
 
 ---
 
 #### GET `/`
 
-List suggestions (paginated, filterable).
+**Query:** `?status=planned&category=feature&page=1&limit=20` (`limit` max 50; a SuperAdmin may add `includeHidden=true`)
 
-**Query params:** `?status=new&category=ui&page=1&limit=20`
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "_id": "64f1...",
-      "title": "Dark mode",
-      "description": "Add a dark mode toggle",
-      "category": "ui",
-      "status": "planned",
-      "upvotes": 12,
-      "upvotedByMe": false
-    }
-  ],
-  "total": 45,
-  "page": 1
-}
-```
+**Response (200):** `data` is `{ items, total, page, totalPages }`; each item carries `upvotedByMe`.
 
 ---
 
 #### GET `/mine`
 
-Get the current user's own suggestions.
+Your own suggestions, paginated (`page`, `limit`), in the same shape.
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": [ ... ]
-}
-```
+---
+
+#### Other routes
+
+| Method | Route | Access | Notes |
+|--------|-------|--------|-------|
+| GET | `/recently-shipped?days=30` | Signed in | Shipped items, with `upvotedByMe` and `submittedByMe` |
+| GET | `/user-impact` | Signed in | `{ suggestionsShipped, upvotesShipped }` |
+| PUT | `/:id/respond` | SuperAdmin | `{ status, response? }` |
+| PUT | `/:id/hide`, `/:id/unhide` | SuperAdmin | Hide or restore a suggestion |
 
 ---
 
@@ -4330,111 +4073,61 @@ All endpoints require **SuperAdmin** role.
 
 ---
 
+Every response uses the standard envelope; the fields below are inside `data`.
+
 #### GET `/overview`
 
-Platform-wide summary stats.
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "totalUsers": 12500,
-    "totalSchools": 48,
-    "totalQuestions": 45000,
-    "activeToday": 350,
-    "paidUsers": 2100
-  }
-}
-```
+Platform totals: `totalUsers`, `totalStudents`, `totalTeachers`, `totalSessions`, `totalQuestionsAnswered`, `totalQuestions`, `totalChapters`, `chaptersWithQuestions`, `contentCoveragePct`, `totalSchools`, `demoSchools`.
 
 ---
 
 #### GET `/users`
 
-User growth metrics.
+**Query:** `?from=&to=&days=` (optional date range). Returns `byRole[{ role, count }]`, `status{ active, inactive, approved, pending }`, `range{ from, to }`, `signupsByDay[]` and `studentsPerSchool[]`.
 
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "total": 12500,
-    "newToday": 42,
-    "newThisWeek": 280,
-    "byAccountType": {
-      "Student": 10000,
-      "Teacher": 1800,
-      "Parent": 700
-    }
-  }
-}
-```
+---
+
+#### GET `/new-users`
+
+**Query:** `?page=1&limit=15&role=&search=`. Returns `{ users[], total, page, pages, limit }`; each user carries `sessions`, `answers`, `lastActiveAt`, `daysSinceActive` and `state` (`new`, `stalled`, `blocked`, `active`, `cooling`, `dormant`).
+
+---
+
+#### GET `/users/:id/detail`
+
+One user's `profile`, `funnel`, `activity`, `streak`, `mastery`, `weakTopics`, `quizzes`, daily challenge figures and related data.
+
+---
+
+#### PATCH `/users/:id/approval`
+
+`{ approved }`. Returns `{ _id, name, email, approved, accountType }`. Errors: `400 INVALID_USER_ID`, `404 USER_NOT_FOUND`.
 
 ---
 
 #### GET `/content`
 
-Content metrics.
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "totalClasses": 12,
-    "totalSubjects": 48,
-    "totalChapters": 240,
-    "totalTopics": 1800,
-    "chaptersWithDocuments": 180
-  }
-}
-```
+**Query:** `?classId=&subjectId=`. Returns `filtered`, `counts{ classes, subjects, chapters, topics }`, `coverage{ chaptersWithQuestions, totalChapters, chaptersWithoutQuestions, coveragePct }`, `coverageByClass[]`, `questionBank[]` (by type and difficulty) and `totalQuestions`.
 
 ---
 
 #### GET `/engagement`
 
-Engagement metrics.
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "avgSessionsPerUser": 8.5,
-    "avgTimePerSession": 480,
-    "retentionDay7": 0.42,
-    "retentionDay30": 0.28
-  }
-}
-```
+**Query:** `?from=&to=&days=&classId=&subjectId=`. Returns `filtered`, `range`, `sessionsByDay[]`, `answersByDay[]`, `activeLearners{ dau, wau, mau }`, `accuracy`, `masteryDistribution[]`, `streaks`, `dailyChallenge`, `quizzes` and `feedback{ sentiment, avgNps, npsResponses }`.
 
 ---
 
 #### GET `/feedback-insights`
 
-Feedback sentiment insights.
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "data": {
-    "overallNPS": 42,
-    "featureSentiments": {
-      "question-generation": { "positive": 0.88, "negative": 0.12 },
-      "ai-agent": { "positive": 0.94, "negative": 0.06 }
-    }
-  }
-}
-```
+**Query:** `?from=&to=&days=`. Returns `featureSentiment`, `suggestionPipeline[]`, `suggestionCategories[]`, `npsTrend`, `recentComments[]` and `mostUpvoted[]`.
 
 ---
 
 #### GET `/question-jobs` and retries
 
-Recent failures carry `_id` and `failedAttempts`. `POST /question-jobs/:id/retry` retries one job (`409 JOB_NOT_RETRYABLE`); `POST /question-jobs/retry-failed` with `{ limit }` (≤ 10) returns `{ started, skipped, remainingFailed }`. `GET /overview` also returns `demoSchools`.
+`GET /question-jobs` returns `byStatus{ processing, completed, failed }`, `total`, `failureRatePct` and `recentFailures[]` (up to 25, each with `_id`, `chapterName`, `questionType`, `difficulty`, `errorMessage`, `failedAttempts`, `updatedAt`). `POST /question-jobs/:id/retry` retries one job (`409 JOB_NOT_RETRYABLE`); `POST /question-jobs/retry-failed` with `{ limit }` returns `{ started, skipped, remainingFailed }`.
+
+---
 
 ### 20. AI System (LLM)
 
@@ -4746,7 +4439,7 @@ Link a guest's play to the account they just signed up or logged in with. If the
     "code": "M4RT9K",
     "claimed": true,
     "referral": { "attributed": true, "referrerName": "Aarav" },
-    "gift": { "from": "Aarav", "unlocked": false, "justUnlocked": false, "answered": 8, "goal": 10 }
+    "gift": { "from": "Aarav", "unlocked": false, "justUnlocked": false, "answered": 2, "goal": 3 }
   }
 }
 ```
@@ -5270,7 +4963,7 @@ Day and period registers, staff attendance and the absentee list. Dates are IST 
 | GET | `/attendance/days?schoolId=&sectionId=&date=` | Teacher / Principal | query (period overlay applied) | `{ day, periods }` |
 | GET | `/attendance/school-day?schoolId=&date=` | Teacher / Principal | query | `{ date, sections, totals, rows }` |
 | GET | `/attendance/audit/bulk-present` | Principal | query. Proxy-marking flags | `{ flagged: [{ sectionId, streak }] }` |
-| POST | `/attendance/periods/mark` | Teacher / Principal | `{ schoolId, sectionId, date?, periodNo (1–12), subjectId?, teacherId?, entries[], reason? }`. Feature-flagged; same entry, working-day and lock rules as the day register | `{ dayId, period }` |
+| POST | `/attendance/periods/mark` | Teacher / Principal | `{ schoolId, sectionId, date?, periodNo (1–12), subjectId?, teacherId?, substitutionId?, entries[], reason? }`. Feature-flagged; same entry, working-day and lock rules as the day register | `{ dayId, period }` |
 | GET | `/attendance/monthly?schoolId=&sectionId=&studentId=&year=&month=` | Teacher / Principal | query. Computed on read (half day = 0.5, leave excluded) | `{ workingDays, present, absent, half, leave, pct }` |
 | GET | `/attendance/absentees?schoolId=&date=` | Teacher / Principal | query (parent-call list) | `{ date, count, absentees }` |
 | GET | `/attendance/absentee-alerts?schoolId=&date=` | Teacher / Principal (scoped) | query. The day register queues one message per absent or half-day child, naming the child | `{ date, pending, summary, alerts: [{ _id, studentId, studentName, sectionId, section, kind: 'ABSENT' \| 'HALFDAY', status, sentAt, channel, appParents, held, correctedAt, correctedTo, phone, messageHi, messageEn }] }`. About 15 minutes after marking, linked parents are told in the app (`channel: 'app'`); if none can be reached the row stays `PENDING` and the screen opens a `wa.me` WhatsApp link |
@@ -5385,7 +5078,7 @@ An issued TC sets the student's `leftSchoolAt`: they leave the class list and ca
 
 Base: `/api/v1/notices/`
 
-Plain-text notices for parents: title up to 120 characters, body up to 1000. A notice goes to the whole school (Principal or SuperAdmin only), one class (`classId`) or one section. Teachers can post to a class or section only (`403 TEACHER_SCOPE` for a whole-school notice). The author or the Principal can edit (sets `editedAt`) or delete a notice; the audience cannot be changed. Parents see the notices on the School card of `/parent-dashboard` (last 60 days, the school, the child's class and section). Staff see how many of the parents have seen each notice.
+Plain-text notices for parents: title 3 to 120 characters, body 3 to 1000. A notice goes to the whole school (Principal or SuperAdmin only), one class (`classId`) or one section. Teachers can post to a class or section only (`403 TEACHER_SCOPE` for a whole-school notice). The author or the Principal can edit (sets `editedAt`) or delete a notice; the audience cannot be changed. Parents see the notices on the School card of `/parent-dashboard` (last 60 days, the school, the child's class and section). Staff see how many of the parents have seen each notice.
 
 | Method | Route | Access | Body / Query | Response `data` |
 |--------|-------|--------|--------------|-----------------|
@@ -5455,8 +5148,77 @@ Base `/api/v1/board-sprint`. Step-marked answers to CBSE board papers. Full requ
 | `POST /orders`, `GET /orders/:orderId`, `POST /razorpay/verify` | Signed in | Create and confirm a purchase. The server sets the price and checks the payment with the gateway |
 | `POST /pay-links`, `GET /pay-links/:code` and its `/orders`, `/razorpay/verify` routes | Student creates; parent pays signed out | "Ask a parent to pay" links, valid 7 days |
 | `POST /razorpay/webhook`, `POST /webhook` | Payment gateways | Signed payment notifications |
-| `/interest`, `/requests` (and their `/me` routes) | Public / signed in | "I want this" and notify-me |
+| `POST /interest`, `POST /requests`, `GET /interest/me`, `GET /requests/me`, `DELETE /interest/notify` | Public / signed in | "I want this" and notify-me (the delete leaves the list) |
 | `GET /admin/sales`, `/admin/interest`, `/admin/requests` | SuperAdmin | Sales and demand summaries |
+
+---
+
+### 35. Session Feedback
+
+Base: `/api/v1/session-feedback/` — signed in.
+
+| Method | Route | Body / Query | Response `data` |
+|--------|-------|--------------|-----------------|
+| POST | `/reaction` | `{ reaction: 'positive' \| 'neutral' \| 'negative', sessionId?, comment?, subject?, chapter?, difficulty?, sessionScore? }` | `201 { id }` |
+| POST | `/nps` | `{ npsScore (0–10), comment? }` | `201`, `null` |
+| GET | `/nps/check/:userId` (own id, or SuperAdmin) | none | `{ shouldShowNps }` |
+| GET | `/stats?subject=&days=30` | query | Reaction totals |
+| GET | `/nps/stats?days=90` | query | NPS totals |
+
+---
+
+### 36. Principal Dashboard and Accounts
+
+Base: `/api/v1/principal/` (Principal or SuperAdmin) reports on the signed-in principal's school. `GET /principal/today` is in [§31](#31-principal-today).
+
+| Method | Route | Query | Response `data` |
+|--------|-------|-------|-----------------|
+| GET | `/principal/overview` | none | `{ school, counts, academics, engagement, ... }` |
+| GET | `/principal/classes` | none | `{ school, classes[] }` |
+| GET | `/principal/subjects` | none | `{ school, subjects[] }` |
+| GET | `/principal/teachers` | none | `{ school, teachers[] }` |
+| GET | `/principal/students` | `classId`, `sectionId`, `subjectId`, `status` (`at-risk`, `top`, `inactive`), `search`, `sortBy` (`name`, `mastery`, `lastActive`), `order` | `{ school, totalCount, students[] }` |
+| GET | `/principal/student/:studentId` | none | `{ school, student, summary, subjects[], weakTopics[], recentSessions[] }` |
+
+Principal accounts, `/api/v1/principals/`, are **SuperAdmin** only:
+
+| Method | Route | Body / Query |
+|--------|-------|--------------|
+| POST | `/principals` | One object or an array: `{ name, email, password (6–128), schoolId, phone? }` |
+| GET | `/principals/get-all?schoolId=` | query |
+| PUT | `/principals/:id` | Any of `name`, `email`, `schoolId` |
+| DELETE | `/principals/:id` | none |
+
+---
+
+### 37. Student Accounts
+
+Base: `/api/v1/student/` — Teacher or Principal, limited to their own school (SuperAdmin has no limit).
+
+| Method | Route | Body / Query | Response `data` |
+|--------|-------|--------------|-----------------|
+| POST | `/student/create` | `{ name, email, password, schoolId, class? }`, or an array (or `{ students: [] }`) for bulk | `201` the student, or the bulk result |
+| GET | `/student/get-all?schoolId=` | query | Students |
+| PUT | `/student/:id` | `name`, `email`, `class` | The updated student |
+| DELETE | `/student/:id` | none | `null` |
+
+Errors include `MISSING_FIELDS`, `USER_EXISTS`, `EMAIL_EXISTS` and `404 NOT_FOUND`.
+
+---
+
+### 38. Email Campaigns
+
+Base: `/api/v1/campaign/` — **SuperAdmin**, except unsubscribe.
+
+| Method | Route | Body / Query | Notes |
+|--------|-------|--------------|-------|
+| POST | `/campaign` | `{ title, subject, body, targetRoles?, targetSchoolId?, targetUsers? }` | Creates a draft |
+| GET | `/campaign?page=&limit=&status=` | query | `status`: `draft`, `sending`, `sent`, `failed` |
+| GET | `/campaign/:id` | none | One campaign |
+| PUT | `/campaign/:id` | Same fields | Drafts only |
+| POST | `/campaign/:id/send` | none | Starts sending in the background |
+| DELETE | `/campaign/:id` | none | Drafts only |
+| GET / POST | `/campaign/unsubscribe?t=` | token from the email | Public one-click unsubscribe |
 
 ## AI Service API
 
@@ -5464,7 +5226,9 @@ Base: `http://localhost:8000`
 
 All AI Service endpoints are **internal only** — called by the Backend, not the Frontend directly.
 
-> **Integration legend:** `✅` = Backend caller exists (fully wired). `⚠️` = documented but no Backend caller (gap).
+> **Integration legend:** `✅` = the Backend calls it. `⚠️` = no Backend caller.
+
+Requests need the `x-api-key` header, except `/ping`, `/health`, `/health/live`, `/health/ready` and the API docs pages. FastAPI errors have the body `{ "detail": "..." }`. Each client address may make 200 requests per minute (`429`).
 
 ---
 
@@ -5474,138 +5238,64 @@ All AI Service endpoints are **internal only** — called by the Backend, not th
 
 #### POST `/v1/upload-document`
 
-Async PDF ingestion into vector DB (Qdrant). Returns task ID for polling.
+Asynchronous document ingestion into the vector DB (Qdrant). PDF, TXT or DOCX, up to 10 MB.
 
-**Request (multipart/form-data):**
-| Field | Type | Required |
-|-------|------|----------|
-| `file` | PDF file | Yes |
-| `chapter_id` | String | Yes |
-| `class_id` | String | Yes |
-| `subject_id` | String | Yes |
+✅ Called by the Backend on chapter upload.
+
+**Request (multipart/form-data):** `file`, `chapter_id`, `class_id`, `subject_id` (all required).
 
 **Response (202):**
 ```json
-{
-  "task_id": "task_abc123def456",
-  "status": "processing",
-  "message": "Document ingestion started"
-}
+{ "task_id": "3f2b9c...", "status": "queued" }
 ```
 
-**Poll status with:** `GET /v1/upload-status/{task_id}`
+**Errors:** 400 (file type or content), 413 (too large)
 
-> ⚠️ **Integration gap:** Backend never polls this endpoint — treats any 202 as success without checking actual completion.
+The Backend treats the `202` as success and does not poll the task.
 
 ---
 
 #### GET `/v1/upload-status/{task_id}`
 
-Poll upload processing status.
+**Response (200):** `{ task_id, status, result?, error? }`. `status` is `queued`, `processing`, `completed`, `failed` or `not_found`. A completed upload's `result` is `{ success, metadata, topics_extracted, topic_keys, summary, summary_length, is_reuploaded }`. Finished tasks are kept in memory for about an hour.
 
-**Params:** `task_id`
-
-**Response (200, processing):**
-```json
-{
-  "task_id": "task_abc123def456",
-  "status": "processing",
-  "progress": 45
-}
-```
-
-**Response (200, completed):**
-```json
-{
-  "task_id": "task_abc123def456",
-  "status": "completed",
-  "chunks_indexed": 156,
-  "collection_name": "class7_maths_chapter1"
-}
-```
-
-**Response (200, failed):**
-```json
-{
-  "task_id": "task_abc123def456",
-  "status": "failed",
-  "error": "Failed to extract text from PDF"
-}
-```
-
-> ⚠️ **Integration gap:** Backend never calls this endpoint — treats any 202 as success.
+⚠️ No Backend caller.
 
 ---
 
 #### POST `/v1/delete-document`
 
-Remove document from Qdrant vector DB.
+Remove a chapter's document from the vector DB. ✅ Called on chapter delete.
 
-✅ **Integration:** Backend calls this from `content.service.js` on chapter delete.
+**Request:** `{ "class_id": "...", "chapter_id": "...", "subject_id": "..." }` (all required)
 
-**Request:**
-```json
-{
-  "chapter_id": "64c1a2b3c4d5e6f7a8b9c0d1"
-}
-```
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "message": "Document deleted from vector DB",
-  "points_removed": 156
-}
-```
+**Response (200):** `{ success, metadata, status?, error? }`
 
 ---
 
-#### POST `/search-documents/batch`
+#### POST `/v1/search-documents/batch`
 
-Batch check if multiple chapters have indexed documents.
-
-> ⚠️ **Integration gap:** No Backend caller exists. The Backend calls individual `/v1/search-document` in a loop instead.
+Check several chapters in one call. ⚠️ No Backend caller (the Backend calls `/v1/search-document` once per chapter).
 
 **Request:**
 ```json
-[
-  { "class_id": "64f1...", "subject_id": "64f3...", "chapter_id": "64c1..." },
-  { "class_id": "64f1...", "subject_id": "64f3...", "chapter_id": "64c2..." }
-]
+{ "chapters": [ { "class_id": "64f1...", "subject_id": "64f3...", "chapter_id": "64c1..." } ] }
 ```
 
 **Response (200):**
 ```json
-{
-  "results": [
-    { "found": true, "metadata": { "chapter_id": "64c1...", "points_count": 156 } },
-    { "found": false, "metadata": { "chapter_id": "64c2..." } }
-  ]
-}
+{ "results": [ { "chapter_id": "64c1...", "found": true } ], "total": 1, "found_count": 1 }
 ```
 
 ---
 
 #### POST `/v1/search-document`
 
-Check if a document is indexed.
+Check whether a chapter is indexed. ✅ Behind the Backend's `check-rag-status`.
 
-**Request:**
-```json
-{
-  "chapter_id": "64c1a2b3c4d5e6f7a8b9c0d1"
-}
-```
+**Request:** `{ "class_id": "...", "chapter_id": "...", "subject_id": "..." }`
 
-**Response (200):**
-```json
-{
-  "indexed": true,
-  "points_count": 156,
-  "collection_name": "class7_maths_chapter1"
-}
-```
+**Response (200):** `{ "found": true, "metadata": { ... }, "data": { ... } }`, or `{ "found": false }` with `metadata` and `data` null.
 
 ---
 
@@ -5778,191 +5468,94 @@ Class-level insight for a teacher: a recommendation paragraph plus structured we
 
 #### POST `/v1/ai-agent`
 
-AI content generation agent.
+The teacher content agent. ✅ Behind the Backend's `POST /ai-assistant` and `/continue`.
 
-**Request:**
+**Request:** `teacher_id` and `prompt` are required.
 ```json
 {
-  "prompt": "Explain photosynthesis in simple terms for Class 7 students",
-  "task_type": "explanation",
+  "teacher_id": "64t1...",
+  "prompt": "Create a quiz on photosynthesis",
+  "responses": null,
+  "session_id": null,
   "class_id": "64f1a2b3c4d5e6f7a8b9c0d2",
-  "subject_id": "64f4a2b3c4d5e6f7a8b9c0d4"
+  "subject_id": "64f4a2b3c4d5e6f7a8b9c0d4",
+  "chapter_id": null
 }
 ```
 
-**Response (200):**
-```json
-{
-  "response": "Photosynthesis is how plants make their own food...",
-  "suggestions": [
-    "Add diagrams for visual learners",
-    "Include real-world examples"
-  ],
-  "model_used": "openrouter/meta-llama/llama-3-8b-instruct"
-}
-```
+**Response (200):** `{ success, needs_clarification, reply_only, message_kind, session_id, generation_id, ai_message, task_detected, topics_identified, clarification, content, metadata, error }`. Fields that do not apply are `null` or `false`.
 
----
-
-A message that isn't a request (thanks, abuse, gibberish, off-topic) gets `{ success: false, needs_clarification: false, reply_only: true, message_kind, ai_message }`; the Backend returns it as `200` with `replyOnly: true` and `messageKind`.
-
-#### GET `/v1/ai-agent/classes`
-
-Get available classes for AI agent.
-
-**Response (200):**
-```json
-{
-  "classes": [
-    { "_id": "64f1...", "name": "Class 6" },
-    { "_id": "64f2...", "name": "Class 7" }
-  ]
-}
-```
-
----
-
-#### GET `/v1/ai-agent/tasks`
-
-Get available task types.
-
-**Response (200):**
-```json
-{
-  "tasks": [
-    { "id": "explanation", "name": "Topic Explanation" },
-    { "id": "worksheet", "name": "Generate Worksheet" },
-    { "id": "quiz", "name": "Create Quiz" },
-    { "id": "lesson-plan", "name": "Lesson Plan" }
-  ]
-}
-```
-
----
-
-#### GET `/v1/ai-agent/health`
-
-AI agent health check.
-
-**Response (200):**
-```json
-{
-  "status": "healthy",
-  "llm_provider": "openrouter",
-  "model": "meta-llama/llama-3-8b-instruct"
-}
-```
+A message that isn't a request (thanks, abuse, gibberish, off-topic) gets `success: false`, `reply_only: true`, `message_kind` and `ai_message`; the Backend returns it as `200` with `replyOnly: true` and `messageKind`.
 
 ---
 
 #### POST `/v1/ai-agent/stream`
 
-Streaming AI content generation (SSE, token-by-token).
+Same body; the reply is a Server-Sent Events stream. ✅ Behind `POST /ai-assistant/stream`.
 
-✅ **Integration:** Backend proxies this from `ai-assistant.service.js` → `POST /api/v1/ai-assistant/stream`.
+---
 
-**Request:**
-```json
-{
-  "teacher_id": "64f1...",
-  "prompt": "Generate a quiz on fractions",
-  "session_id": "optional-session-id",
-  "class_id": "64f1...",
-  "subject_id": "64f3..."
-}
-```
+#### GET `/v1/ai-agent/classes`
 
-**Response:** SSE stream of token-by-token content.
+**Query:** `teacher_id`. **Response:** `{ success, classes: [{ class_id, class_name, subject_id, subject_name }] }`. ✅ Behind `GET /ai-assistant/classes`.
 
 ---
 
 #### GET `/v1/ai-agent/chapters`
 
-Get chapters available to a teacher, optionally filtered by subject.
+**Query:** `teacher_id`, `subject_id?`. **Response:** `{ success, chapters }`, the teacher's chapters with topics and content status. ⚠️ No Backend caller.
 
-✅ **Integration:** Backend proxies this from `ai-assistant.service.js` → `GET /api/v1/ai-assistant/classes` (populates the chapter picker).
+---
 
-**Query params:** `teacher_id`, `subject_id?`
+#### GET `/v1/ai-agent/tasks`
 
-**Response (200):**
-```json
-{
-  "chapters": [
-    {
-      "chapter_id": "64c1...",
-      "chapter_name": "Newton's Laws",
-      "has_rag_content": true,
-      "class_name": "Class 9",
-      "subject_name": "Physics"
-    }
-  ]
-}
-```
+**Response:** `{ success, tasks: [{ id, name, description, icon }] }` for `quiz`, `paper`, `assignment`, `notes` and `worksheet`. ✅
+
+---
+
+#### GET `/v1/ai-agent/health`
+
+**Response:** `{ "status": "healthy", "agent": "education_ai_agent" }` ✅
 
 ---
 
 #### POST `/v1/ai-agent/modify`
 
-Modify a previously generated piece of content. Re-executes the original task with merged parameters.
+Re-run an earlier generation with changed settings. ⚠️ No Backend caller.
 
-✅ **Integration:** Backend proxies this from `ai-assistant.service.js` → `POST /api/v1/ai-assistant/modify` (not yet exposed as a Frontend-facing route).
-
-**Request:**
-```json
-{
-  "teacher_id": "64f1...",
-  "generation_id": "abc123def456",
-  "difficulty": "hard",
-  "num_questions": 15,
-  "question_type": "MCQ"
-}
-```
-
-**Response:** Same `AgentResponse` shape as `/v1/ai-agent`, with a new `generation_id`.
+**Request:** `teacher_id`, `generation_id` and any of `difficulty`, `num_questions`, `question_type`, `sections`, `duration_minutes`. **Response:** the same shape as `/v1/ai-agent`.
 
 ---
 
 #### GET `/v1/ai-agent/history`
 
-Retrieve past generations for a teacher, newest first. Paginated.
-
-✅ **Integration:** Backend proxies this from `ai-assistant.service.js` → `GET /api/v1/ai-assistant/history` (not yet exposed as a Frontend-facing route).
-
-**Query params:** `teacher_id`, `limit` (default 20), `offset` (default 0)
-
-**Response (200):**
-```json
-{
-  "generations": [
-    {
-      "generation_id": "abc...",
-      "task_type": "quiz",
-      "difficulty": "medium",
-      "created_at": "2026-06-01T12:00:00Z"
-    }
-  ]
-}
-```
+**Query:** `teacher_id`, `limit` (default 20), `offset` (default 0). **Response:** `{ success, generations }`, newest first. ⚠️ No Backend caller.
 
 ---
 
 #### GET `/v1/ai-agent/generation/{generation_id}`
 
-Get a single generation by ID.
+**Response:** `{ success, generation }`, or `404`. ✅ Behind `GET /ai-assistant/export/:generationId`.
 
-✅ **Integration:** Backend proxies this from `ai-assistant.service.js` → `GET /api/v1/ai-assistant/export/:generationId`.
+---
 
-**Response (200):**
-```json
-{
-  "generation": {
-    "generation_id": "abc...",
-    "task_type": "quiz",
-    "content": { ... },
-    "metadata": { ... }
-  }
-}
-```
+#### Conversations
+
+✅ Behind the Backend's `/ai-assistant/conversations` routes. All parameters are **query** parameters.
+
+| Method | Route | Query | Response |
+|--------|-------|-------|----------|
+| POST | `/v1/conversations` | `user_id`, `title?` | `{ success, conversation }` |
+| GET | `/v1/conversations` | `user_id`, `limit?` (50) | `{ success, conversations }` |
+| GET | `/v1/conversations/{id}/messages` | `user_id` | `{ success, messages }` |
+| POST | `/v1/conversations/{id}/messages` | `user_id`, `role`, `content` | `{ success, message }` |
+| DELETE | `/v1/conversations/{id}` | `user_id` | `{ success }` |
+
+---
+
+#### Legacy teacher routes
+
+`POST /v1/teacher/create-quiz` (`{ teacher_id, prompt }`) and `GET /v1/teacher/classes?teacher_id=` use the same agent. ⚠️ No Backend caller.
 
 ---
 
@@ -5972,54 +5565,21 @@ Get a single generation by ID.
 
 #### POST `/v1/regenerate-topics`
 
-Regenerate topic breakdown for a chapter using AI.
+Rebuild a chapter's topics from its indexed text, in the background. ⚠️ No Backend caller.
 
-> ⚠️ **Integration gap:** No Backend caller exists. This endpoint is only accessible directly (not through the proxy stack).
+**Request:** `{ "class_id": "...", "chapter_id": "...", "subject_id": "..." }`
 
-**Request:**
-```json
-{
-  "chapter_id": "64c1a2b3c4d5e6f7a8b9c0d1",
-  "chapter_title": "Number System"
-}
-```
-
-**Response (200):**
-```json
-{
-  "topics": [
-    { "title": "Natural Numbers", "description": "Counting numbers from 1 onwards" },
-    { "title": "Whole Numbers", "description": "Natural numbers including zero" },
-    { "title": "Integers", "description": "Positive and negative whole numbers" }
-  ]
-}
-```
+**Response (202):** `{ "task_id": "...", "status": "queued" }`; poll `/v1/upload-status/{task_id}`.
 
 ---
 
 #### POST `/v1/sync-chapter-topics`
 
-Sync topics from AI service to the backend database.
+A manual backfill: copies a chapter's topics from its Qdrant chunks into MongoDB. ⚠️ No Backend caller.
 
-> ⚠️ **Integration gap:** No Backend caller exists. This is a manual recovery tool for backfilling topics from Qdrant into MongoDB.
+**Request:** `{ "chapter_id": "...", "class_id": "...", "subject_id": "...", "class_name": "9th" }` (all required)
 
-**Request:**
-```json
-{
-  "chapter_id": "64c1a2b3c4d5e6f7a8b9c0d1",
-  "class_id": "64f1a2b3c4d5e6f7a8b9c0d1",
-  "subject_id": "64f3a2b3c4d5e6f7a8b9c0d3"
-}
-```
-
-**Response (200):**
-```json
-{
-  "success": true,
-  "synced_topics": 5,
-  "message": "Topics synced successfully"
-}
-```
+**Response (200):** `{ chapter_id, skipped, existing_topics, qdrant_chunks, topics_found, topics_created, topics_linked, error }`
 
 ---
 
@@ -6029,74 +5589,31 @@ Sync topics from AI service to the backend database.
 
 #### GET `/ping`
 
-Keep-alive endpoint. Exempt from auth and rate limiting.
-
-**Response (200):**
-```json
-{
-  "status": "alive"
-}
-```
+Keep-alive. No key, not rate limited. **Response:** `{ "status": "alive" }`. `GET /` returns a short description of the service.
 
 ---
 
 #### GET `/health`
 
-General health check.
-
-**Response (200):**
-```json
-{
-  "status": "healthy",
-  "version": "1.0.0",
-  "uptime": 86400
-}
-```
+**Response:** `{ status: "healthy" | "degraded", version, timestamp, checks }`
 
 ---
 
 #### GET `/health/live`
 
-Liveness probe (for k8s/Docker).
-
-**Response (200):**
-```json
-{
-  "status": "alive"
-}
-```
+**Response:** `{ "status": "alive" }`
 
 ---
 
 #### GET `/health/ready`
 
-Readiness probe.
-
-**Response (200):**
-```json
-{
-  "status": "ready",
-  "dependencies": {
-    "qdrant": "connected",
-    "redis": "connected",
-    "mongodb": "connected"
-  }
-}
-```
+**Response:** `{ status: "ready" | "not_ready", checks }`
 
 ---
 
 #### GET `/metrics`
 
-Service metrics (Prometheus format).
-
-**Response (200):**
-```
-# HELP http_requests_total Total HTTP requests
-# TYPE http_requests_total counter
-http_requests_total{method="POST",endpoint="/v1/query"} 1520
-...
-```
+Service metrics as JSON (`uptime_seconds`, `timestamp`, `counters`, `histograms` and more). Needs the API key.
 
 ---
 
@@ -6191,8 +5708,11 @@ Deletes the feature's own choice; it follows the live model at the provider's de
 | Code | Meaning |
 |------|---------|
 | `400` | Bad Request — missing or invalid parameters |
-| `404` | Not Found — task/document not found |
-| `422` | Unprocessable Entity — processing failed |
+| `401` | Invalid or missing API key |
+| `404` | Not Found — generation, conversation or feature not found |
+| `413` | Upload too large |
+| `422` | Unprocessable Entity — request validation failed |
+| `429` | Rate limit exceeded |
 | `500` | Internal Server Error — LLM/embedding failure |
 | `502` | Bad Gateway — upstream provider error (OpenRouter, etc.) |
 | `503` | Service Unavailable — Qdrant/Redis/MongoDB down |
@@ -6224,6 +5744,15 @@ Rate-limited requests (`429`) return `{ "success": false, "message": "Too many .
 | General API (all routes, per IP; skips `/api-docs`, `/ping` and localhost) | 500 req | 5 min |
 | Login (`/authenticate/login`, `/authenticate/google`) | 10 req | 15 min |
 | Signup (`/authenticate/signup`) | 10 req | 1 hour |
+| Send code (`/authenticate/sendotp`) | 5 req | 15 min |
+| Email verification (`/authenticate/verify-email`, `/verify-email-link`) | 10 req | 15 min |
+| Resend confirmation (`/authenticate/resend-verification`) | 3 req | 1 hour |
+| Free question paper (`POST /question-paper/public/generate`) | 20 req | 1 hour |
+| Paper swap and availability (`/question-paper/swap`, `/public/swap`, `/public/availability`) | 150 req | 1 hour |
+| Board Sprint orders (per user) | 15 req | 10 min |
+| Board Sprint parent pay links (per link and address) | 20 req | 10 min |
+| Board Sprint quick account | 10 req | 1 hour |
+| Board Sprint interest and requests | 30 req | 10 min |
 | Password reset (`/authenticate/reset-password-token`, `/reset-password`) | 5 req | 15 min |
 | Email change (`/profile/email/request-change`, `/confirm-change`) | 10 req | 15 min |
 | Public challenge view (`GET /challenges/:code`) | 120 req | 10 min |
@@ -6251,7 +5780,7 @@ Most limiters send the IETF draft-8 `RateLimit` and `RateLimit-Policy` headers i
   email: string;
   accountType: "Student" | "Teacher" | "Principal" | "Parent" | "SuperAdmin" | "NormalUser";
   image?: string;
-  class?: string;          // Class ObjectId
+  class?: string[];        // Class ObjectIds
   emailVerified?: boolean; // false after an email signup until the emailed link is clicked; true for Google signups
   acquisition?: {          // first-touch attribution sent at signup (UserAcquisition)
     source?: "referral" | "challenge" | "class" | "organic";
@@ -6272,13 +5801,13 @@ Most limiters send the IETF draft-8 `RateLimit` and `RateLimit-Policy` headers i
   classId: string;
   subject: string;
   chapter: string;
-  questionType: "MCQ" | "TrueFalse" | "ShortAnswer";
-  difficulty: "easy" | "medium" | "hard";
-  status: "in-progress" | "completed" | "abandoned";
+  questionType: "mcq" | "fillblanks";
+  difficulty: "Easy" | "Medium" | "Hard";
   score: number;
-  totalQuestions: number;
+  totalcorrectquestions: number;
+  totalquestions: number;
   createdAt: Date;
-  completedAt?: Date;
+  endedAt?: Date;          // set when the session is finished
 }
 ```
 
@@ -6286,15 +5815,14 @@ Most limiters send the IETF draft-8 `RateLimit` and `RateLimit-Policy` headers i
 ```typescript
 {
   _id: string;
-  question: string;
+  chapterId: string;
+  topicIds: string[];
+  questionText: string;
   options?: string[];
   correctAnswer: string;
-  questionType: "MCQ" | "TrueFalse" | "ShortAnswer";
-  difficulty: "easy" | "medium" | "hard";
-  topicId: string;
-  chapterId: string;
-  classId: string;
-  subjectId: string;
+  explanation: string;
+  questionType: "mcq" | "fillblanks";
+  difficulty: "Easy" | "Medium" | "Hard";
 }
 ```
 
@@ -6305,9 +5833,15 @@ Most limiters send the IETF draft-8 `RateLimit` and `RateLimit-Policy` headers i
   sessionId: string;
   userId: string;
   questionId: string;
+  subjectId: string;
+  chapterId: string;
+  selectedOption: string;
   selectedAnswer: string;
   isCorrect: boolean;
-  timeTaken: number;       // seconds
+  timeSpent: number;       // seconds
+  difficulty: "easy" | "medium" | "hard";
+  batchNumber: number;
+  sessionSequence: number;
   createdAt: Date;
 }
 ```

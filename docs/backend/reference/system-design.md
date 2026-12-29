@@ -11,7 +11,9 @@ sidebar_position: 440
 - Each model is a separate file in a module's `models/` folder (e.g., `user.model.js`, `chapter.model.js`).
 - Indexes are built at startup with `createIndexes()` for every model (`src/shared/utils/ensureIndexes.js`).
 
-### Current Models (42 total)
+### Current Models (74 total)
+
+The table lists the learning and account models. The school-operations, Board Sprint and remaining models are summarised below it; all fields are in [Database Schema](./database-schema.md).
 | Model | Module | Purpose |
 |-------|--------|---------|
 | `User` | `shared` | Core user with roles (student, teacher, principal, etc.), last activity, first-touch attribution |
@@ -33,7 +35,7 @@ sidebar_position: 440
 | `QuestionPaper` | `question-paper` | Generated exam papers with marks, duration, sections, and the teacher's edited `items` |
 | `Lead` | `question-paper` | Prospective users from public paper generation |
 | `Session` | `progress` | Practice session tracking |
-| `UserAnswer` | `progress` | Individual answer records with topic linking |
+| `UserAnswer` | `progress` | Individual answer records |
 | `StudentTopicProgress` | `progress` | Topic mastery tracking per student |
 | `SessionFeedback` | `progress` | Post-session ratings and feedback |
 | `DailyChallenge` | `progress` | Rotating daily practice challenges |
@@ -57,6 +59,20 @@ sidebar_position: 440
 | `Suggestion` | `feedback` | Suggestion board entries |
 | `SuggestionUpvote` | `feedback` | One upvote per user per suggestion |
 | `Campaign` | `campaign` | SuperAdmin email campaigns |
+| `Announcement` | `announcement` | SuperAdmin message sent to notification bells |
+| `PushSubscription` | `notification` | A phone or browser with alerts turned on |
+
+Other model groups:
+
+| Module | Models |
+|--------|--------|
+| `fees` | `FeeHeadMaster`, `FeeStructure`, `FeeInvoice`, `FeePayment`, `FeeSettings`, `FeeAudit` |
+| `attendance` | `AttendanceDay`, `AttendancePeriod`, `StaffAttendance`, `AbsenteeEvent`, `SchoolSettings` |
+| `timetable` | `TimetableVersion`, `TimetableSlot`, `Substitution` |
+| `notice` | `Notice`, `NoticeRead` |
+| `gradebook` | `ExamPlan`, `MarkSheet`, `ReportCard` |
+| `onboarding` | `TcCertificate`, `TcCounter`, `PromotionRun`, `StudentYear`, `StudentRecordAudit` |
+| `board-sprint` | `BoardSprintPurchase`, `BoardSprintPayLink`, `BoardSprintOpen`, `BoardSprintInterest`, `BoardSprintRequest` |
 
 ### Entity Relationships
 ```
@@ -95,12 +111,12 @@ User ──→ Notification
 - **Tests** (`tests/`): Jest unit tests for services using `unstable_mockModule` for ESM
 - **Middleware** (`src/shared/middleware/`): Auth, logging, validation, and error handling
 - **Utils** (`src/shared/utils/`): Helper functions, external integrations
-- **Jobs** (`src/shared/jobs/`, `src/modules/<module>/jobs/`): Scheduled jobs (keep-alive, badge sweep, daily 5 pm IST notifications)
+- **Jobs** (`src/shared/jobs/`, `src/modules/<module>/jobs/`): Scheduled jobs (keep-alive, badge sweep, notifications, absence alerts, demo rebuild, account erasure, payment reconcile)
 - **Config** (`config/`): Database, server, and environment config
 
 ### Folder Structure
 ```
-Backend/
+backend/
 ├── config/           # DB connection, server config, swagger
 ├── src/
 │   ├── modules/      # Feature modules (e.g., auth, questions, sessions)
@@ -114,7 +130,6 @@ Backend/
 │   └── shared/       # Shared models, middleware, utils, jobs
 ├── routes/v1/        # Main API version routing (mounts module routes)
 ├── scripts/          # Database seeding, bulk operations
-├── docs/             # Documentation (you are here!)
 └── index.js          # App entry point
 ```
 
@@ -122,7 +137,7 @@ Backend/
 - **RESTful**: Resources follow REST conventions (`/api/v1/{resource}`)
 - **Versioned**: All routes under `/api/v1/`
 - **Auth**: JWT-based authentication via middleware
-- **Rate Limiting**: Applied globally in `index.js`, plus route limiters on auth, email change, feedback, admin LLM, and public challenge and class-join routes
+- **Rate Limiting**: Applied globally in `index.js`, plus route limiters on auth, email change, feedback, admin LLM, demo sign-in, Board Sprint, question-paper and public challenge and class-join routes
 
 ### Key API Groups
 - `/api/v1/authenticate` - Signup, login, Google login, token refresh
@@ -141,6 +156,11 @@ Backend/
 - `/api/v1/referral` - Invite codes and rewards
 - `/api/v1/challenges` - Challenge-a-friend links
 - `/api/v1/notifications` - In-app notification bell
+- `/api/v1/quiz` - Quizzes and attempts
+- `/api/v1/question-paper` - Question papers
+- `/api/v1/fees`, `/api/v1/attendance`, `/api/v1/timetable`, `/api/v1/notices`, `/api/v1/gradebook` - School operations
+- `/api/v1/board-sprint` - Board paper answers and purchases
+- `/api/v1/principal`, `/api/v1/parent-dashboard` - Principal and parent dashboards
 
 ## 4. Progress Tracking System
 
@@ -171,8 +191,10 @@ Backend/
 - **AI Question Generation**: External service for generating questions from PDFs
 - **AI Insights**: External service for learning recommendations
 - **Google Sheets**: Feedback collection
+- **Payment gateway** (Razorpay or Cashfree): Board Sprint purchases
+- **Web push**: phone and browser alerts
 - **Email Service** (Brevo HTTPS API when `BREVO_API_KEY` is set, otherwise SendGrid): OTP, password and email-change messages, challenge and referral emails, campaigns
 
 ---
 
-*Last Updated: 2026-10-10*
+*Last Updated: 2026-12-29*

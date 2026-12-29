@@ -18,14 +18,14 @@ The Backend is the only server the browser talks to. The Frontend never calls th
 |---|---|---|
 | Identity | Email/password and Google ID-token login, JWT access tokens and single-use refresh tokens, OTP email verification, password reset, verified email change, daily-active tracking | `src/modules/auth/`, `src/modules/user/`, `src/shared/utils/activityTracker.js` |
 | Authorization | Role guards (`SuperAdmin`, `Principal`, `Teacher`, `Parent`, `Student`, `NormalUser`) and per-resource ownership checks | `src/shared/middleware/auth.js`, `src/shared/utils/access.js` |
-| System of record | MongoDB (Mongoose) for curriculum, question bank, practice sessions, answers, mastery, quizzes, schools, relationships, feedback, campaigns | `src/modules/*/models/`, `src/shared/models/` |
+| System of record | MongoDB (Mongoose) for curriculum, question bank, practice sessions, answers, mastery, quizzes, schools, school operations (fees, attendance, timetable, notices, gradebook), purchases, relationships, feedback, campaigns | `src/modules/*/models/`, `src/shared/models/` |
 | AI orchestration | Calls `AI_ENDPOINT` + `/v1/...` with `x-api-key` for PDF ingestion, question generation, learning insights, the teacher AI assistant and SuperAdmin live LLM switching | `content.service.js`, `questions.service.js`, `topicProgress.controller.js`, `ai-assistant.service.js`, `llmSystem.service.js` |
 | Question supply | Keeps a per-chapter question bank topped up (on-demand generation, prefetch, yield-based "content complete" detection) | `src/modules/questions/services/questions.service.js` |
 | Learning analytics | Topic mastery scoring, streaks, badges, dashboards for students, teachers, parents, principals and SuperAdmin | `src/modules/progress/`, `teacher/`, `parent/`, `principal/`, `supporting/` |
 | Growth and notifications | Invite codes and two-sided rewards, challenge-a-friend links, teacher class join links, in-app notification bell | `src/modules/referral/`, `challenge/`, `teacher/`, `notification/` |
-| Document rendering | Headless Chromium (`puppeteer-core` + `@sparticuz/chromium`) for question-paper PDFs, session share-card PNGs, AI-assistant PDF export | `questionPaper.service.js`, `shareCard.service.js`, `ai-assistant.service.js` |
+| Document rendering | Headless Chromium (`puppeteer-core` + `@sparticuz/chromium`) for question-paper PDFs, session share-card PNGs, AI-assistant PDF export (at most 2 renders at a time per instance) | `questionPaper.service.js`, `shareCard.service.js`, `ai-assistant.service.js` |
 | Email | Transactional (OTP, reset, password change, email change), activity emails (challenge plays, referral rewards) and broadcast campaigns over the Brevo HTTPS API when `BREVO_API_KEY` is set, otherwise SendGrid | `src/shared/utils/mailSender.js`, `src/modules/campaign/` |
-| Background work | In-process cron jobs, fire-and-forget generation tasks, per-user progress updates, campaign sends | `index.js`, `src/shared/jobs/`, `src/modules/supporting/jobs/`, `src/modules/notification/jobs/` |
+| Background work | In-process cron jobs, fire-and-forget generation tasks, per-user progress updates, campaign sends | `index.js`, `src/shared/jobs/`, `src/modules/*/jobs/` |
 
 Out of scope for the Backend: embeddings, vector search, LLM calls and conversation storage for the AI assistant (AI Service); UI and client-side orchestration (Frontend). Uploaded chapter PDFs are **not stored** by the Backend: they are held in memory and forwarded to the AI Service.
 
@@ -41,12 +41,14 @@ Out of scope for the Backend: embeddings, vector search, LLM calls and conversat
 | Security middleware | `helmet` ^8.1.0, `cors` ^2.8.5, `express-rate-limit` ^7.5.1 | Rate-limit store is the default in-memory store |
 | Uploads | `multer` ^2.0.2 | `memoryStorage`, PDF only, 50 MB |
 | Compression | `compression` ^1.8.1 | Level 6, threshold 10 KB |
+| Phone push | `web-push` ^3.6.7 | VAPID |
+| Cache | `ioredis` ^5.11.1 | Optional, when `REDIS_URL` is set |
 | Scheduling | `node-cron` ^4.2.0 | In-process |
 | Logging | `winston` ^3.19.0, `winston-daily-rotate-file` ^5.0.0, `winston-loki` ^6.1.4 | Loki transport optional |
 | Email | `@sendgrid/mail` ^8.1.6 | HTTPS API (no SMTP) |
 | Google APIs | `googleapis` ^150.0.1 | Sheets append for the feedback mirror |
 | PDF / images | `puppeteer-core` ^24.41.0, `@sparticuz/chromium` ^133.0.0 | No bundled browser; `postinstall` only echoes a note |
-| API docs | `swagger-jsdoc` ^6.2.8, `swagger-ui-express` ^5.0.1 | Served at `/api-docs` in every environment |
+| API docs | `swagger-jsdoc` ^6.2.8, `swagger-ui-express` ^5.0.1 | Served at `/api-docs` in development only |
 | Misc | `node-fetch` ^3.3.2 (keep-alive job only), `express-list-endpoints` ^7.1.1, `dotenv` ^16.5.0 | `otp-generator` and `jsdom` are declared but not imported |
 | Tooling | `jest` ^30.2.0, `eslint` ^9.39.2 (flat config), `nodemon` ^3.0.3 | |
 
@@ -56,7 +58,7 @@ Out of scope for the Backend: embeddings, vector search, LLM calls and conversat
 - Headless Chromium is launched as a child process for each PDF/PNG render and closed afterwards (no browser pool).
 - Background work (cron, question generation, campaign sends, post-session progress updates) runs in the same process as request handling.
 - `app.set('trust proxy', 1)` (`index.js`) so `req.ip` is the client IP behind one reverse proxy.
-- Startup (`index.js`): `app.listen(PORT)`, then inside the listen callback `DBConnection()` (`config/db.config.js`: `maxPoolSize: 50`, `minPoolSize: 10`, `readPreference: 'secondaryPreferred'`, rethrows on failure), then `ensureIndexes()` in the background (`src/shared/utils/ensureIndexes.js`: `createIndexes()` for every registered model, because Mongoose's automatic index build does not run under `secondaryPreferred`; never drops indexes, logs per-model failures), then pre-warm the study-configuration cache and a fire-and-forget `GET ${AI_ENDPOINT}/ping` (30 s timeout) to wake the AI Service.
+- Startup (`index.js`): exit if `JWT_SECRET` or `DATABASE_URL` is missing, `app.listen(PORT)`, then inside the listen callback `DBConnection()` (`config/db.config.js`: `maxPoolSize: 50`, `minPoolSize: 10`, `readPreference: 'secondaryPreferred'`, exits on failure), then `ensureIndexes()` in the background (`src/shared/utils/ensureIndexes.js`: `createIndexes()` for every registered model, because Mongoose's automatic index build does not run under `secondaryPreferred`; never drops indexes, logs per-model failures), then pre-warm the study-configuration cache and a fire-and-forget `GET ${AI_ENDPOINT}/ping` (30 s timeout) to wake the AI Service.
 - Shutdown (`index.js`): on `SIGTERM`/`SIGINT`, flush buffered API logs (`flushApiLogs`), `server.close()`, and force `process.exit(0)` after 10 s.
 - Deployment hints in code comments: Render (proxy IP handling, SIGTERM on deploy, free-tier sleep, blocked SMTP ports) and Grafana Cloud Loki for logs. No Procfile, Dockerfile or `render.yaml` exists in the repo.
 
@@ -71,7 +73,7 @@ Backend/
 │   └── swagger.config.js       # OpenAPI 3.0 spec built from JSDoc in route files
 ├── routes/
 │   ├── index.js                # /api  -> /v1
-│   └── v1/index.js             # mounts all module routers (44 base paths)
+│   └── v1/index.js             # mounts all module routers (53 mounts)
 ├── src/
 │   ├── modules/<name>/         # feature modules
 │   │   ├── routes/             # express.Router + middleware chain + Swagger JSDoc
@@ -80,26 +82,26 @@ Backend/
 │   │   ├── models/             # Mongoose schemas owned by the module
 │   │   ├── validators/         # Joi schemas (not every module)
 │   │   ├── tests/              # Jest service, controller and route tests (not every module)
-│   │   ├── jobs/               # node-cron jobs (supporting, notification)
+│   │   ├── jobs/               # node-cron jobs (supporting, notification, attendance, demo, user, board-sprint)
 │   │   └── index.js            # barrel re-exporting routers/services
 │   └── shared/
-│       ├── middleware/         # auth.js, errorHandler.js, validate.js, apiLogger.middleware.js
+│       ├── middleware/         # auth, errorHandler, validate, apiLogger, csrfOrigin, sanitizeMongo, rateLimitSkip, dailyQuota
 │       ├── models/             # User, Profile, OTP, UserActivityDay
 │       ├── utils/              # logger, mailSender, requestContext, apiLogBuffer, access, cache, ensureIndexes, activityTracker, ...
 │       ├── jobs/               # keepAlive.js
-│       └── templates/email/    # OTP, password reset, password update, email change, notification, campaign
+│       └── templates/email/    # OTP, email confirmation, quick-account welcome, password reset, password update, email change, notification, campaign
 ├── edu-platform-tester/        # standalone TypeScript/Playwright test agent, own package.json, not loaded by the server
 └── eslint.config.js
 ```
 
 | Folder | Responsibility |
 |---|---|
-| `index.js` | Global middleware order, health endpoints, Swagger UI, 404 and error handlers, index build and startup warm-ups, graceful shutdown. Side-effect imports start all three cron jobs |
+| `index.js` | Global middleware order, health endpoints, Swagger UI, 404 and error handlers, index build and startup warm-ups, graceful shutdown. Side-effect imports start the cron jobs (11) |
 | `config/` | Env loading (`dotenv`), Mongo connection, Swagger spec |
 | `routes/v1/index.js` | Single place where every module router is mounted under `/api/v1` |
 | `src/modules/*` | Feature modules (see section 5) |
 | `src/shared/middleware/` | `auth`, `optionalAuth`, role guards, `validate`, `apiLogger`, `AppError`, `asyncHandler`, `errorHandler`, `notFoundHandler` |
-| `src/shared/utils/` | `logger.js` (Winston), `mailSender.js` (Brevo or SendGrid), `requestContext.js` (AsyncLocalStorage, `correlationHeaders`, `fetchWithTimeout`, `proxyAiService`), `apiLogBuffer.js`, `access.js` (`canAccessUser`), `responseHandler.js` (`sendSuccess`, `sendError`), `unsubscribeToken.js`, `googleSheets.js`, `whatsapp.js` (mock), `cache.js` (Redis, see 6.5), `validation.js`, `ensureIndexes.js` (startup index build), `activityTracker.js` (daily-active rows) |
+| `src/shared/utils/` | `logger.js` (Winston), `mailSender.js` (Brevo or SendGrid), `requestContext.js` (AsyncLocalStorage, `correlationHeaders`, `fetchWithTimeout`, `proxyAiService`), `apiLogBuffer.js`, `access.js` (`canAccessUser`), `responseHandler.js` (`sendSuccess`, `sendError`), `unsubscribeToken.js`, `googleSheets.js`, `cache.js` (Redis, see 6.5), `transaction.js`, `browserRenderLimit.js`, `ensureIndexes.js` (startup index build), `activityTracker.js` (daily-active rows) |
 | `src/shared/models/` | Cross-cutting `User`, `Profile`, `OTP`, `UserActivityDay` |
 
 **Module pattern** (`routes → controllers → services → models`):
@@ -151,29 +153,29 @@ flowchart TD
 | 5 | Compression | `index.js` | Responses above 10 KB, level 6 |
 | 6 | API logger | `src/shared/middleware/apiLogger.middleware.js` | Reuses `x-correlation-id` or generates `req_<timestamp>_<hex>`, echoes it as a response header, seeds AsyncLocalStorage, logs start and finish, queues `ApiLog` documents (see 10.4). Excluded paths: `/api/v1/logs`, `/ping`, `/api-docs`, `/health`, `/robots.txt`, `/favicon.ico`, `/sitemap.xml`, `/.well-known` |
 | 7 | Body parsing, cookies, CSRF check, input sanitising | `index.js` | JSON; `cookie-parser`; `csrfOrigin` (a state-changing request signed in by cookie only must come from an allowed `Origin` or `Referer`, else `403 CSRF_ORIGIN`); URL-encoded (`extended: true`); text; then `sanitizeMongo`, which deletes every key starting with `$` from body, query and params and logs the removed paths (never the values). Dotted keys are kept |
-| 8 | Root routes | `index.js` | `GET /ping` liveness, `GET /` platform probe, `GET /health` (Mongo `readyState`, 503 when not connected), `/api-docs` Swagger UI |
+| 8 | Root routes | `index.js` | `GET /ping` liveness, `GET /` platform probe, `GET /health` (Mongo `readyState`, 503 when not connected), `/api-docs` Swagger UI (development only) |
 | 9 | Module router | `routes/v1/index.js` | See section 7 |
-| 10 | Route limiter | module route files | Auth, profile email change, feedback, inline-feedback, admin LLM, public challenge and class-join routes only (see 10.5) |
+| 10 | Route limiter | module route files | Auth, profile email change, feedback, inline-feedback, admin LLM, demo sign-in, Board Sprint, question-paper, public challenge and class-join routes only (see 10.5) |
 | 11 | Authentication | `src/shared/middleware/auth.js` | `auth` rejects with 401, and on success records the user's daily activity (not awaited, see 10.2); `optionalAuth` attaches `req.user` when a valid token exists and never rejects |
 | 12 | Role guard | `src/shared/middleware/auth.js` | Checks `req.user.accountType`; every guard except `isSuperAdmin` also admits `SuperAdmin`. Some routers apply `router.use(auth, guard)` for all routes; a few routes use inline SuperAdmin checks |
-| 13 | Validation | `src/shared/middleware/validate.js` | Joi on `body`, `params`, `query` with `abortEarly: false`, `allowUnknown: true`, `stripUnknown: true` (unknown body keys never reach handlers). 67 of 225 route definitions use it; the rest validate inside controllers or services |
+| 13 | Validation | `src/shared/middleware/validate.js` | Joi on `body`, `params`, `query` with `abortEarly: false`, `allowUnknown: true`, `stripUnknown: true` (unknown body keys never reach handlers). About 150 of about 365 route definitions use it; the rest validate inside controllers or services |
 | 14 | Controller / service | module folders | `asyncHandler` forwards rejections to `errorHandler` |
 | 15 | 404 and errors | `src/shared/middleware/errorHandler.js` | `notFoundHandler` raises `AppError(404, 'NOT_FOUND')`; `errorHandler` logs and responds (see 10.3) |
 
 ## 5. Module design
 
-Nineteen modules live under `src/modules/`. Base paths are relative to `/api/v1`.
+Twenty-eight modules live under `src/modules/`. Base paths are relative to `/api/v1`.
 
 ### 5.1 auth
 
 | Aspect | Detail |
 |---|---|
-| Responsibility | Signup (students and teachers only), login, Google login, token refresh and logout, OTP send/verify, change password, reset password |
+| Responsibility | Signup (students and teachers only), login, Google login, token refresh and logout, OTP send/verify, email confirmation link, change password, reset password |
 | Base path | `/authenticate` |
-| Key functions | `auth.service.js`: `signup`, `login`, `loginWithGoogle`, `generateAccessToken`, `generateRefreshToken`, `storeRefreshToken`, `rotateTokens`, `revokeRefreshToken`, `revokeAllUserTokens`, `changePassword`, `generateResetToken`, `resetPassword`, `sendOTP`, `verifyOTP`, `_acquisition` (first-touch attribution), `_attributeReferral` |
-| Models owned | `RefreshToken`, `OTP` (module copy; `src/shared/models/otp.model.js` registers the same model name guarded by `mongoose.models.OTP`) |
+| Key functions | `auth.service.js`: `signup`, `login`, `loginWithGoogle`, `generateAccessToken`, `generateRefreshToken`, `storeRefreshToken`, `rotateTokens`, `revokeRefreshToken`, `revokeAllUserTokens`, `changePassword`, `generateResetToken`, `resetPassword`, `sendOTP`, `verifyOTP`, `quickSignup`, `verifyEmailLink`, `resendVerification`, `_acquisition` (first-touch attribution), `_attributeReferral` |
+| Models owned | `RefreshToken` (the `OTP` model lives in `src/shared/models/`) |
 | Collaborators | `User`, `Profile` (shared), `referral.service.js` (`attributeSignup` for email signups and new Google accounts; failures are logged and never fail the signup), `mailSender`, email templates |
-| Notes | Joi validators in `validators/auth.validator.js`; route limiters on login, Google, signup and reset (10.5). `rotateTokens` claims the refresh token with one atomic `findOneAndUpdate` on `revoked: false`, so each refresh token works once. Google login creates a `Teacher` when `accountType: 'Teacher'` is sent, otherwise a `Student` |
+| Notes | Joi validators in `validators/auth.validator.js`; route limiters on login, Google, signup, OTP, email confirmation and reset (10.5). `rotateTokens` claims the refresh token with one atomic `findOneAndUpdate` on `revoked: false`, so a refresh token cannot be rotated twice at the same moment; a retry shortly after a rotation is still accepted, so a lost response does not sign the user out. Google login creates a `Teacher` when `accountType: 'Teacher'` is sent, otherwise a `Student` |
 
 ### 5.2 user
 
@@ -192,7 +194,7 @@ Nineteen modules live under `src/modules/`. Base paths are relative to `/api/v1`
 |---|---|
 | Responsibility | Class, subject, chapter, topic hierarchy; chapter PDF ingestion via the AI Service; chapter deletion; RAG status check; study hierarchy for the practice picker |
 | Base paths | `/classes`, `/subjects`, `/chapters`, `/topic`, `/study` |
-| Key functions | `content.service.js`: `getAllStudyData` (aggregation, in-memory cached), `getStudyConfiguration`, `getChaptersByClassAndSubject` (computes `isStartable`), `createChapterWithPdf`, `_processChapterWithAI`, `_processTopicsFromAI`, `deleteChapters`, `checkRagStatus`, `createTopic`, `createTopicMapping` |
+| Key functions | `content.service.js`: `getAllStudyData` (aggregation, in-memory cached), `getStudyConfiguration`, `getChaptersByClassAndSubject` (computes `isStartable`), `createChapter`, `createChapterWithPdf`, `_processChapterWithAI`, `_processTopicsFromAI`, `deleteChapters`, `checkRagStatus`, `createTopic`, `createTopicMapping` |
 | Models owned | `Class`, `Subject`, `Chapter`, `Topic`, `ChapterTopics` |
 | Collaborators | AI Service (`/v1/upload-document`, `/v1/delete-document`, `/v1/search-document`), `questions.service.js` (`prewarmChapter`) |
 | Notes | A chapter is **startable** when it has at least one `ChapterTopics` row and `ragIndexed === true` |
@@ -227,7 +229,7 @@ Nineteen modules live under `src/modules/`. Base paths are relative to `/api/v1`
 | Base path | `/question-paper` |
 | Key functions | `questionPaper.service.js`: `generatePaper` (marks follow the question type), `generatePublicPaper` (max 30 questions, `typeCounts` trimmed fill-ins first, stores a `Lead`, returns `questions` + `notes`; the browser builds the PDF), `countByType` (`/public/availability`; written types count `live` rows only), `findReplacement` (Swap), `updatePaper` (server recomputes `totalMarks` and `questionIds` from `items`), `renderPDF` (Chromium), `getPaperPreview`, `getPaperHistory`, `deletePaper` |
 | Models owned | `QuestionPaper`, `PaperQuestion` (the `paperquestions` collection), `Lead` |
-| Collaborators | `Question` (the practice bank; `mcq`/`fillblanks` only), content models, `src/shared/utils/whatsapp.js` (mock that logs and sleeps 1.5 s) |
+| Collaborators | `Question` (the practice bank; `mcq`/`fillblanks` only), content models |
 | Notes | Written types (`assertion`, `short2`, `short3`, `long5`, `case`) come only from `paperquestions` and only when `status: 'live'`; they are never topped up from another type and never reach students or practice/quizzes/SEO. Does not call the AI Service (the written questions are produced offline by ai-service `scripts/generate_paper_questions.py`) |
 
 ### 5.7 teacher
@@ -283,12 +285,12 @@ Nineteen modules live under `src/modules/`. Base paths are relative to `/api/v1`
 
 | Aspect | Detail |
 |---|---|
-| Responsibility | Leaderboards, public stats, API log inspection, public feedback inbox with admin triage, SuperAdmin overview dashboards and user approval toggle, SuperAdmin live LLM control (AI System tab), daily achievement scheduler |
+| Responsibility | Leaderboards, public stats, API log inspection, public feedback inbox with admin triage, SuperAdmin overview dashboards, user approval toggle and question-job retries, SuperAdmin live LLM control (AI System tab), daily achievement scheduler |
 | Base paths | `/leaderboard`, `/feedback`, `/logs`, `/stats`, `/admin/metrics`, `/admin/system/llm` |
 | Key functions | `supporting.service.js`: `getGlobalLeaderboard` (top 10 by distinct correct questions answered since Monday 00:00 IST, with first names) and `getSubjectLeaderboard` (top 10, all-time), `submitFeedback` (honeypot, DB write, Sheets mirror), `listFeedback`, `updateFeedback`, `getLogs`, `getLogStats`, `deleteAllLogs`, `getPublicStats`. `adminMetrics.service.js`: `getOverview`, `getUserMetrics`, `getNewUsers`, `getUserDetail`, `updateUserApproval`, `getContentMetrics`, `getQuestionJobMetrics`, `getEngagementMetrics`, `getFeedbackInsights`. `llmSystem.service.js`: `getStatus`, `listModels`, `testModel`, `activateModel`, `resetToEnvDefault`, `setFeatureModel`, `resetFeatureModel` (proxies to the AI Service `/v1/admin/llm/*`, see 9) |
 | Models owned | `ApiLog`, `Feedback`, `Achievement` |
 | Collaborators | Almost every other module's models (read-only aggregations), `googleSheets.js`, `badge.service.js` |
-| Notes | Admin metrics run aggregations on every request; the `withCache` wrapper is a pass-through (`adminMetrics.service.js`). Time ranges are clamped to 7, 30 or 90 days, series spans to 366 days. The LLM routes store nothing in the Backend: the live choice and its history live in the AI Service (MongoDB `llm_settings`); the Backend validates input (`llmSystem.validator.js`: known provider, model id pattern) and sends the SuperAdmin's email as `requested_by` |
+| Notes | Admin metrics run aggregations on every request (`services/adminMetrics/`). Time ranges are clamped to 7, 30 or 90 days, series spans to 366 days. The LLM routes store nothing in the Backend: the live choice and its history live in the AI Service (MongoDB `llm_settings`); the Backend validates input (`llmSystem.validator.js`: known provider, model id pattern) and sends the SuperAdmin's email as `requested_by` |
 
 ### 5.13 ai-assistant
 
@@ -326,7 +328,7 @@ Nineteen modules live under `src/modules/`. Base paths are relative to `/api/v1`
 | Key functions | `referral.service.js`: `getOrCreateReferral`, `attributeSignup`, `redeemReferral` (legacy API, same rules), `checkActivation`, `countAnswers`, `getReferralData`, `redeemPracticePaper`, `_notifyReferrer` (email), `_notifyGift` (bell) |
 | Models owned | `Referral` (code, `referrals[]` with `source`, `challengeId`, `joinedAt`, `activatedAt`, `rewardClaimed`; `paperCredits`, `papersUsed`, `totalRewards`) |
 | Collaborators | `User`, `UserAnswer`, `ChallengeAttempt`, `Chapter`, `streak.service.js` (`addBonusFreezes`), `questionPaper.service.js` (`generatePaper`), `notification.service.js`, `mailSender` |
-| Notes | Codes are 6 random characters from an alphabet without 0/O/1/I. See flow 8.8 for attribution and activation. Constants: `ACTIVATION_ANSWERS` 10, `MONTHLY_REWARD_CAP` 10, `NEW_ACCOUNT_WINDOW_MS` 24 h. A practice paper is 20 questions (8 easy, 8 medium, 4 hard) with an answer key; the credit is refunded if the paper cannot be generated |
+| Notes | Codes are 6 random characters from an alphabet without 0/O/1/I. See flow 8.8 for attribution and activation. Constants: `ACTIVATION_ANSWERS` 3, `MONTHLY_REWARD_CAP` 10, `NEW_ACCOUNT_WINDOW_MS` 24 h. A practice paper is 20 questions (8 easy, 8 medium, 4 hard) with an answer key; the credit is refunded if the paper cannot be generated |
 
 ### 5.17 challenge
 
@@ -343,12 +345,12 @@ Nineteen modules live under `src/modules/`. Base paths are relative to `/api/v1`
 
 | Aspect | Detail |
 |---|---|
-| Responsibility | In-app notification bell: record events, list, unread count, mark read; daily reminder and milestone job |
+| Responsibility | In-app notification bell: record events, list, unread count, mark read; phone push; daily reminder, milestone and comeback jobs |
 | Base path | `/notifications` (all routes `auth`, any role) |
-| Key functions | `notification.service.js`: `notify` (fire-and-forget, never throws, retries once on a duplicate-key race), `list` (cursor on `lastAt`, page size 20, max 50), `unreadCount`, `markRead`, `toPublic` (words the row from `FORMAT`). `jobs/notificationScheduler.js`: `sendGiftReminders`, `sendTeacherMilestones`, `runDailyNotifications` |
-| Models owned | `Notification` |
+| Key functions | `notification.service.js`: `notify` (fire-and-forget, never throws, retries once on a duplicate-key race), `list` (cursor on `lastAt`, page size 20, max 50), `unreadCount`, `markRead`, `toPublic` (words the row from `FORMAT`). `jobs/notificationScheduler.js`: `sendGiftReminders`, `sendTeacherMilestones`, `runDailyNotifications`, `sendComebackNudges`; `push.service.js` |
+| Models owned | `Notification`, `PushSubscription` |
 | Collaborators | Called by `challenge.service.js`, `referral.service.js`, `badge.service.js`, `teacherClass.service.js`; the job reads `Referral`, `TeacherClass` and `User` |
-| Notes | Grouping: one row per user, `type`, `groupKey` and IST day (`day` is `"once"` for one-time events), with `count` and up to 5 latest first names in `actors`. `seen: true` stores the row already read. Types: `challenge_played`, `friend_joined`, `gift_unlocked`, `gift_reminder`, `badge_earned`, `class_joined`, `class_milestone`. Rows expire 60 days after `lastAt`. Email notifications are separate and unchanged |
+| Notes | Grouping: one row per user, `type`, `groupKey` and IST day (`day` is `"once"` for one-time events), with `count` and up to 5 latest first names in `actors`. `seen: true` stores the row already read. Types: `challenge_played`, `friend_joined`, `gift_unlocked`, `gift_reminder`, `badge_earned`, `class_joined`, `class_milestone`, `streak_reminder`, `homework_reminder`, `announcement`, `feedback_resolved`, `child_absent`, `child_absent_corrected`. Push is capped at 3 automatic alerts per device per day. Rows expire 60 days after `lastAt`. Email notifications are separate and unchanged |
 
 ### 5.19 campaign
 
@@ -370,14 +372,29 @@ Nineteen modules live under `src/modules/`. Base paths are relative to `/api/v1`
 | Models owned | `BoardSprintPurchase`, `BoardSprintPayLink`, `BoardSprintOpen`, `BoardSprintInterest`, `BoardSprintRequest` |
 | Collaborators | `User`, `auth.service.js` (quick account), `mailSender` |
 
+### 5.21 School operations, announcement and demo
+
+School-operation routes need `auth`, a role guard and `principalSchoolScope`, so each caller stays inside one school (SuperAdmin excepted). Fee and promotion writes that touch several documents run in MongoDB transactions (`src/shared/utils/transaction.js`).
+
+| Module | Base path | Responsibility | Models owned |
+|---|---|---|---|
+| `fees` | `/fees` | Fee heads and structures, bills, counter and parent-claimed payments, concessions, refunds, receipts, ledger export | `FeeHeadMaster`, `FeeStructure`, `FeeInvoice`, `FeePayment`, `FeeSettings`, `FeeAudit` |
+| `attendance` | `/attendance` | Day and period registers, staff attendance, absence alerts | `AttendanceDay`, `AttendancePeriod`, `StaffAttendance`, `AbsenteeEvent`, `SchoolSettings` |
+| `timetable` | `/timetable` | Timetable versions and slots, free teachers, substitutions | `TimetableVersion`, `TimetableSlot`, `Substitution` |
+| `notice` | `/notices` | School, class and section notices with parent read counts | `Notice`, `NoticeRead` |
+| `gradebook` | `/gradebook` | Exam plans, mark sheets, report cards | `ExamPlan`, `MarkSheet`, `ReportCard` |
+| `onboarding` | `/school/import-students`, `/school/students/*`, `/tc/*`, `/parent-logins`, `/student-logins`, `/promotion/*` | Bulk import, student records, transfer certificates, login slips, year-end promotion with undo | `TcCertificate`, `TcCounter`, `PromotionRun`, `StudentYear`, `StudentRecordAudit` |
+| `announcement` | `/announcements` (SuperAdmin) | Messages written to users' notification bells | `Announcement` |
+| `demo` | `/demo` | Public demo school sign-in and nightly rebuild | None |
+
 ## 6. Data design
 
 ### 6.1 Overview
 
-- One MongoDB database accessed through Mongoose; 42 distinct models: `User`, `Profile`, `OTP`, `UserActivityDay` in `src/shared/models/` plus the "Models owned" listed per module in section 5 (`OTP` is also defined in the auth module under the same model name). Full field lists: [Database Schema](./reference/database-schema.md).
+- One MongoDB database accessed through Mongoose; 74 distinct models: `User`, `Profile`, `OTP`, `UserActivityDay` in `src/shared/models/` plus the "Models owned" listed per module in section 5. Full field lists: [Database Schema](./reference/database-schema.md).
 - Schema indexes are built at startup by `ensureIndexes()` (2), not by Mongoose's `autoIndex`, which does nothing under the `secondaryPreferred` read preference.
 - Reads use `readPreference: 'secondaryPreferred'` (`config/db.config.js`), so reads may be served by replicas and can lag writes when a replica set is used.
-- No multi-document transactions are used; consistency relies on unique indexes and atomic single-document updates.
+- Consistency mostly relies on unique indexes and atomic single-document updates; fee collection, reconciliation, refunds and year-end promotion (and its undo) use transactions.
 
 ### 6.2 Entity relationships
 
@@ -449,7 +466,7 @@ erDiagram
         ObjectId referredUserId FK
         string source "link or challenge"
         date joinedAt
-        date activatedAt "null until 10 answers"
+        date activatedAt "null until 3 answers"
         boolean rewardClaimed
     }
     Challenge {
@@ -688,13 +705,13 @@ Conventions:
 | Base path | Module | Auth / roles | Purpose |
 |---|---|---|---|
 | `/authenticate` | auth | Public with route limiters; `changepassword` needs `auth` | Signup, login, Google, refresh, logout, OTP, password flows |
-| `/profile` | user | `auth`; `GET /public/:userId` public; email-change routes 10 per 15 min | Own profile, name, verified email change, picture, delete account |
+| `/profile` | user | `auth`; `GET /public/:userId` public; email-change routes 10 per 15 min | Own profile, name, study class, verified email change, picture, delete account |
 | `/student` | user | `auth` + `isTeacherOrPrincipal` | School-managed student accounts |
 | `/classes`, `/subjects` | content | `auth` | Curriculum lists |
-| `/chapters` | content | `GET /class/:classId/subject/:subjectId` public; create, `create-with-pdf`, delete need `isTeacher`; `check-rag-status` needs `auth` | Chapters and PDF ingestion |
+| `/chapters` | content | `GET /class/:classId/subject/:subjectId` public; create, `create-with-pdf`, delete need `isSuperAdmin`; `check-rag-status` needs `auth` | Chapters and PDF ingestion |
 | `/topic` | content | `auth`; create and mapping need `isTeacher` | Topics and chapter mapping |
 | `/study` | content | `/configuration` public (cached); `/filter` needs `auth` | Practice picker hierarchy |
-| `/questions` | questions | `auth` for reads and batches; create, `generate/chapter/:id`, `counts` need `isTeacher`; `public-batch` and `public-preview` public | Question bank and generation |
+| `/questions` | questions | `auth` for reads and batches; create, `generate/chapter/:id`, `coverage`, `counts` need `isTeacher`; `generate/missing` needs `isSuperAdmin`; `public-batch` and `public-preview` public | Question bank and generation |
 | `/sessions` | progress | `auth`; reads, end and share cards need the owner or SuperAdmin (`canAccessUser`); `DELETE /` SuperAdmin (inline check) | Practice sessions, share card |
 | `/user-answers` | progress | `auth`; `GET /user/:userId` also `isSelfOrSuperAdmin` | Answer batches and history |
 | `/topic-progress` | progress | `auth`; `teacher/class-insights` needs `isTeacher` | Chapter/subject mastery, AI insights |
@@ -708,8 +725,8 @@ Conventions:
 | `/parent-dashboard` | parent | `auth` + `isParent` (router level) | Child analytics |
 | `/principal` | principal | `auth` + `isPrincipal` (router level) | School dashboards |
 | `/principals` | principal | `auth` + `isSuperAdmin` (router level) | Principal accounts |
-| `/quiz` | quiz | `auth`; ownership and assignment checks in service | Quizzes and attempts |
-| `/school`, `/sections` | school | `auth`; writes need `isPrincipal`; school update and section writes also `principalSchoolScope` | Schools and sections |
+| `/quiz` | quiz | `auth`; ownership and assignment checks in service; homework status, reminder and deadline routes also `isTeacher` | Quizzes and attempts |
+| `/school`, `/sections` | school | `auth`; writes need `isPrincipal`; school updates and section writes also `principalSchoolScope` | Schools and sections |
 | `/leaderboard` | supporting | `auth` | Top 10 of this week (global, first names); top 10 all-time per subject |
 | `/feedback` | supporting | `POST /` public (limiter + `optionalAuth`); `/admin*` needs `isSuperAdmin` | Feedback inbox |
 | `/logs` | supporting | `auth` + SuperAdmin (inline check) | API log search, stats, purge |
@@ -718,7 +735,11 @@ Conventions:
 | `/admin/system/llm` | supporting | `auth` + `isSuperAdmin` (router level); `POST /test` 10 per minute, `POST /active` and `/reset` 5 per 10 min, `POST /features/:feature[/reset]` 20 per 10 min | Live LLM status, model list, test, switch, reset to env default, per-feature model and temperature |
 | `/referral` | referral | `auth` | Invite code and summary, legacy redeem, practice-paper credit |
 | `/challenges` | challenge | `GET /:code` and `POST /:code/attempts` public with `optionalAuth` (120 and 20 per 10 min); create, `mine`, claim and review need `auth` | Challenge-a-friend links |
-| `/notifications` | notification | `auth` | Notification bell: list, unread count, mark read |
+| `/notifications` | notification | `auth` | Notification bell: list, unread count, mark read, push subscribe |
+| `/fees`, `/attendance`, `/timetable`, `/notices`, `/gradebook`, onboarding paths | school operations | `auth` + `isPrincipal` or `isTeacherOrPrincipal` + `principalSchoolScope` | See 5.21 |
+| `/announcements` | announcement | `auth` + `isSuperAdmin` | Announcements |
+| `/demo` | demo | `POST /login` public (limited); `status`, `rebuild` SuperAdmin | Demo school |
+| `/board-sprint` | board-sprint | Mixed: papers, interest, quick account, pay links and webhooks public; orders need `auth`; `admin/*` SuperAdmin | Board paper packs |
 | `/goals` | goal | `auth` | Daily goal |
 | `/question-paper` | question-paper | `auth`; `POST /public/generate` public (20 / hour per network), `/public/swap` + `/public/availability` public (150 / hour per network, shared limit) | Papers, PDFs, availability counts |
 | `/ai-assistant` | ai-assistant | `auth` + `isTeacher` | AI agent proxy, SSE, conversations, PDF export |
@@ -751,6 +772,7 @@ sequenceDiagram
     FE->>BE: POST /authenticate/signup (registerLimiter, Joi)
     BE->>DB: check userName and email unique
     BE->>DB: Profile.create then User.create with acquisition (bcrypt cost 10)
+    BE-)SG: email confirmation link (the account works before it is clicked)
     BE->>DB: RefreshToken.create (SHA-256 of token)
     opt referralCode present
         BE->>DB: attributeSignup: push friend onto inviter's Referral (no reward yet)
@@ -801,7 +823,7 @@ sequenceDiagram
 | Active refresh tokens per user | `MAX_REFRESH_TOKENS`, default 10; oldest revoked when exceeded | `storeRefreshToken` |
 | Revoke all | On password change and on password reset | `revokeAllUserTokens` |
 | Password reset token | 20 random bytes (hex), SHA-256 stored in `User.token`, expires after 5 min, link `FRONTEND_URL/update-password/<token>` | `generateResetToken` |
-| Refresh reuse | Each refresh token works once: the claim and the revoke are one atomic update, so two refreshes sent in the same millisecond cannot both succeed | `rotateTokens` |
+| Refresh reuse | The claim and the revoke are one atomic update, so two refreshes sent in the same millisecond cannot both succeed. A short grace window (`REFRESH_GRACE_MS`) accepts a retry of a token rotated moments earlier | `rotateTokens` |
 | Google login | `verifyIdToken` against any of `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_ID_ANDROID`, `GOOGLE_CLIENT_ID_IOS`; match by `googleId`, else link by email, else create a `Teacher` (when `accountType: 'Teacher'` is sent) or a `Student` with `provider: 'google'`. A new account also stores `acquisition` and is credited to `referralCode`'s owner. Response adds `isNewUser` and `referral` | `loginWithGoogle` |
 | Self-signup roles | `Student` (default) or `Teacher` only, checked by Joi and again in `signup` (`INVALID_ACCOUNT_TYPE`, 400). New accounts get `approved: true` | `auth.validator.js`, `auth.service.js` |
 | Password policy | 8 to 128 characters with at least one letter and one number (signup, reset and change) | `auth.validator.js` |
@@ -816,7 +838,7 @@ sequenceDiagram
     participant DB as MongoDB
     participant AI as AI Service
     FE->>BE: POST /chapters/create-with-pdf (multipart pdf, chapter_name, class_id, subject_id, chapter_id)
-    BE->>BE: auth, isTeacher, multer memoryStorage (PDF only, 50 MB)
+    BE->>BE: auth, isSuperAdmin, multer memoryStorage (PDF only, 50 MB)
     alt chapter_id matches a chapter
         BE->>DB: load chapter, class, subject
     else create or reuse by name
@@ -912,7 +934,7 @@ sequenceDiagram
 | `QUESTION_PREWARM_TYPES` | `mcq` | Types to pre-warm |
 | `QUESTION_PREWARM_DIFFICULTIES` | `Easy,Medium,Hard` | Difficulties to pre-warm |
 
-Other triggers: `POST /questions/generate/chapter/:chapterId` (teacher/admin, not env-gated, `mcq` for all three difficulties, 409 `NO_TOPICS` without topics) and `prewarmChapter` after upload.
+Other triggers: `POST /questions/generate/missing` (SuperAdmin, fills gaps in coverage), admin retry of failed jobs, `POST /questions/generate/chapter/:chapterId` (teacher/admin, not env-gated, `mcq` for all three difficulties, 409 `NO_TOPICS` without topics) and `prewarmChapter` after upload.
 
 ### 8.4 Study session: start, answer, end, topic progress
 
@@ -1082,7 +1104,7 @@ sequenceDiagram
     loop each saved answer batch, challenge play or claim, referral screen load
         BE->>DB: pending entry for this friend? (activatedAt null)
         BE->>DB: countAnswers = UserAnswer count + answered ChallengeAttempt questions
-        alt at least 10
+        alt at least 3
             BE->>DB: count inviter's rewarded friends this calendar month
             BE->>DB: atomic set activatedAt (only the first request wins), rewardClaimed = under cap
             BE->>DB: friend: +1 paperCredits, +1 streakFreezes.bonus
@@ -1101,7 +1123,7 @@ sequenceDiagram
 
 | Rule | Value | Source |
 |---|---|---|
-| Answers to activate | 10 (practice answers plus non-empty answers in challenges played on the account) | `ACTIVATION_ANSWERS`, `countAnswers` |
+| Answers to activate | 3 (practice answers plus non-empty answers in challenges played on the account) | `ACTIVATION_ANSWERS`, `countAnswers` |
 | Attribution window | Account created less than 24 h ago; one referrer per user, first wins | `NEW_ACCOUNT_WINDOW_MS`, `attributeSignup` |
 | Monthly cap | 10 rewarded friends per referrer per calendar month (UTC); the friend is rewarded either way | `MONTHLY_REWARD_CAP` |
 | Self-healing | Opening the referral screen re-checks the user and up to 5 of their friends who joined in the last 14 days, then returns fresh credit counts | `getReferralData` |
@@ -1191,10 +1213,10 @@ All calls go to `process.env.AI_ENDPOINT` + `/v1/...`. `correlationHeaders()` (`
 | `topicProgress.controller.js` | `GET /v1/ai-insights/chapter`, `/subject`, `/teacher/class` | Yes | 30 s (`proxyAiService`) | Blocking: 502 or 504 to the client |
 | `ai-assistant.service.js` `processAgentRequest` | `POST /v1/ai-agent` | Yes | 10 min | Blocking: 502, 504 or 500 |
 | `ai-assistant.service.js` `streamAgentRequest` | `POST /v1/ai-agent/stream` | Yes | 10 min until response headers, none after | Blocking until headers, then piped as SSE |
-| `ai-assistant.service.js` `getAvailableTasks` | `GET /v1/ai-agent/tasks` | Yes | None | Blocking: 500 |
-| `ai-assistant.service.js` `checkHealth` | `GET /v1/ai-agent/health` | Yes | None effective (a `timeout` option is passed, which `fetch` ignores) | Returns `unhealthy` instead of throwing |
-| `ai-assistant.service.js` `getTeacherClasses` | `GET /v1/ai-agent/classes` | Yes | None | Blocking error |
-| `ai-assistant.service.js` `getGeneration` (used by `exportPDF`) | `GET /v1/ai-agent/generation/:id` | Yes | None | 404 `GENERATION_NOT_FOUND` on non-2xx |
+| `ai-assistant.service.js` `getAvailableTasks` | `GET /v1/ai-agent/tasks` | Yes | 30 s (`fetchWithTimeout` default) | Blocking: 500 |
+| `ai-assistant.service.js` `checkHealth` | `GET /v1/ai-agent/health` | Yes | 30 s (`fetchWithTimeout` default) | Returns `unhealthy` instead of throwing |
+| `ai-assistant.service.js` `getTeacherClasses` | `GET /v1/ai-agent/classes` | Yes | 30 s (`fetchWithTimeout` default) | Blocking error |
+| `ai-assistant.service.js` `getGeneration` (used by `exportPDF`) | `GET /v1/ai-agent/generation/:id` | Yes | 30 s (`fetchWithTimeout` default) | 404 `GENERATION_NOT_FOUND` on non-2xx |
 | `ai-assistant.service.js` conversations | `POST/GET /v1/conversations`, `GET/POST /v1/conversations/:id/messages`, `DELETE /v1/conversations/:id` | Yes | None | Blocking: 502 or 503 |
 | `llmSystem.service.js` `getStatus`, `listModels`, `resetToEnvDefault`, `resetFeatureModel` | `GET /v1/admin/llm/status`, `GET /v1/admin/llm/models`, `POST /v1/admin/llm/reset`, `POST /v1/admin/llm/features/{feature}/reset` | Yes | 20 s, 30 s, 20 s, 20 s | Blocking. Own `callAi` wrapper, not `proxyAiService`: AI `400`/`404`/`409`/`503`/`504` pass through with the AI `detail`; other non-2xx become 502 |
 | `llmSystem.service.js` `testModel`, `activateModel`, `setFeatureModel` | `POST /v1/admin/llm/test`, `POST /v1/admin/llm/active`, `POST /v1/admin/llm/features/{feature}` | Yes | 100 s, 110 s, 110 s (above the AI Service's 90 s `LLM_TEST_TIMEOUT`) | Same as above; `activated: false` comes back as 200 (nothing switched) |
@@ -1214,6 +1236,7 @@ Environment is loaded with `dotenv` (`config/server.config.js` and several modul
 | `NODE_ENV` | Environment; `development` enables the route-count log and debug log level, `test` disables file and Loki transports | `index.js`, `logger.js` |
 | `JWT_SECRET` | Signs access and refresh JWTs and unsubscribe HMACs | `auth.js`, `auth.service.js`, `unsubscribeToken.js` |
 | `ACCESS_TOKEN_EXPIRY`, `REFRESH_TOKEN_EXPIRY`, `MAX_REFRESH_TOKENS` | Token lifetimes (2h, 30d) and active refresh-token cap (10); a deployment may override all three via env | `auth.service.js` |
+| `REFRESH_GRACE_MS`, `REFRESH_GRACE_COOLDOWN_MS` | Window in which a retried refresh is accepted | `auth.service.js` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_ID_ANDROID`, `GOOGLE_CLIENT_ID_IOS` | Accepted Google ID-token audiences | `auth.service.js` |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Phone push (web push). Push is off unless all three are set. Never rotate the keys: subscribed phones are tied to the public key | `push.service.js` |
 | `AI_ENDPOINT` | AI Service base URL (no path) | content, questions, progress, ai-assistant, supporting (`llmSystem.service.js`), `index.js` |
@@ -1222,7 +1245,8 @@ Environment is loaded with `dotenv` (`config/server.config.js` and several modul
 | `PAYMENT_GATEWAY`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, `CASHFREE_ENV` | Board Sprint payment gateway | `board-sprint/services/` |
 | `BOARD_SPRINT_ON_SALE`, `BOARD_SPRINT_QUICK_BUY` | Selling switch; `off` disables buying with just an email | `board-sprint`, `auth.service.js` |
 | `FRONTEND_URL` | Base for password-reset links (default local dev URL) and for invite links, challenge links and email buttons (default: the production site) | `auth.service.js`, `referral.service.js`, `challenge.service.js` |
-| `BACKEND_URL` | Keep-alive target and unsubscribe-link base (falls back to a hard-coded production URL) | `keepAlive.js`, `unsubscribeToken.js` |
+| `BACKEND_URL` | Unsubscribe-link base | `unsubscribeToken.js` |
+| `RENDER_EXTERNAL_URL` | Set by the host; keep-alive target (no keep-alive without it) and unsubscribe-link fallback | `keepAlive.js`, `unsubscribeToken.js` |
 | `QUESTION_*` (10 variables) | Question-generation tuning (table in 8.3) | `questions.service.js` |
 | `MASTERY_MIN_EVIDENCE` | Distinct-question evidence gate (default 8) | `progress.service.js` |
 | `LOG_LEVEL` | Overrides the Winston level | `logger.js` |
@@ -1275,7 +1299,7 @@ The `approved` flag is changed by `PATCH /admin/metrics/users/:id/approval`; see
 | Route limiter | 429 | `{ success: false, message }` (global limiter uses the library default body) |
 | Unknown route | 404 | `{ success: false, message: 'Route not found: ...', code: 'NOT_FOUND' }` |
 
-`errorHandler` (`src/shared/middleware/errorHandler.js`) also maps Mongoose `ValidationError` to 400 `VALIDATION_ERROR`, `CastError` to 400 `INVALID_ID`, duplicate key 11000 to 409 `DUPLICATE_KEY`, and JWT errors to 401. Module error classes: `AppError` (shared, `isOperational`), `AIAssistantError` (extends `AppError`), and `AuthError`, `CampaignError`, `ChallengeError`, `ContentError`, `GoalError`, `ParentError`, `ParentDashboardError`, `PrincipalAccountError`, `PrincipalDashboardError`, `ProgressError`, `ShareCardError`, `QuestionPaperError`, `QuestionsError`, `QuizError`, `ReferralError`, `SchoolError`, `SupportingError`, `TeacherClassError`, `TeacherError`, `TeacherDashboardError`, `UserError` (each extends `Error` with `statusCode` and `code`). The quiz controller builds its own error responses. See also [Error Handling](./development/error-handling.md).
+`errorHandler` (`src/shared/middleware/errorHandler.js`) also maps Mongoose `ValidationError` to 400 `VALIDATION_ERROR`, `CastError` to 400 `INVALID_ID`, duplicate key 11000 to 409 `DUPLICATE_KEY`, and JWT errors to 401. Module error classes: `AppError` (shared, `isOperational`), `AIAssistantError` (extends `AppError`), and `AuthError`, `CampaignError`, `ChallengeError`, `ContentError`, `GoalError`, `ParentError`, `ParentDashboardError`, `PrincipalAccountError`, `PrincipalDashboardError`, `ProgressError`, `ShareCardError`, `QuestionPaperError`, `QuestionsError`, `QuizError`, `ReferralError`, `SchoolError`, `SupportingError`, `TeacherClassError`, `TeacherError`, `TeacherDashboardError`, `UserError` and the school-module errors such as `FeeError` or `OnboardingError` (each extends `Error` with `statusCode` and `code`). The quiz controller builds its own error responses. See also [Error Handling](./development/error-handling.md).
 
 ### 10.4 Logging and observability
 
@@ -1286,10 +1310,10 @@ The `approved` flag is changed by `PATCH /admin/metrics/users/:id/approval`; see
 | Loki | When `LOKI_HOST` is set: labels `service=backend` and `env`; metadata coerced to strings; per-line push unless `LOKI_BATCHING=true`; 10 s push timeout | `logger.js` |
 | Correlation ID | `x-correlation-id` accepted or generated, returned as a response header, stored in AsyncLocalStorage and forwarded to the AI Service | `apiLogger.middleware.js`, `requestContext.js` |
 | Request logs | Start line at `http`, completion at `info` (success) or `warn` (status 400+) with duration and status | `apiLogger.middleware.js` |
-| Persisted API logs | Candidates: non-GET requests and any error; errors and requests slower than `API_LOG_SLOW_MS` always kept; others sampled by `API_LOG_SAMPLE_RATE`. Bodies masked for keys containing `password`, `token`, `secret`, `authorization`, `apiKey`, `otp`, `creditCard` and truncated above 5 KB | `apiLogger.middleware.js` |
+| Persisted API logs | Candidates: non-GET requests and any error; errors and requests slower than `API_LOG_SLOW_MS` always kept; others sampled by `API_LOG_SAMPLE_RATE`. Bodies masked for keys containing `password`, `token`, `secret`, `authorization`, `apiKey`, `otp`, `creditCard`, `email`, `contactnumber`, `phone`, `name` and truncated above 5 KB | `apiLogger.middleware.js` |
 | Log buffer | In-memory, `insertMany(ordered: false)` every 2 s or at 50 entries; bounded at 1000 (oldest dropped, drop count logged); drained on shutdown | `src/shared/utils/apiLogBuffer.js` |
 | Health | `GET /ping` (static), `GET /health` (Mongo `readyState`, 200 healthy or 503 degraded) | `index.js` |
-| API docs | Swagger UI at `/api-docs` from JSDoc in route files | `config/swagger.config.js` |
+| API docs | Swagger UI at `/api-docs` (development only) from JSDoc in route files | `config/swagger.config.js` |
 
 ### 10.5 Rate limiting
 
@@ -1301,6 +1325,8 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | `loginLimiter` | 15 min | 10 | `POST /authenticate/login`, `POST /authenticate/google` | `auth.routes.js` |
 | `registerLimiter` | 60 min | 10 | `POST /authenticate/signup` | `auth.routes.js` |
 | `resetLimiter` | 15 min | 5 | `POST /authenticate/reset-password-token`, `POST /authenticate/reset-password` | `auth.routes.js` |
+| `otpLimiter` | 15 min | 5 | `POST /authenticate/sendotp` | `auth.routes.js` |
+| `verifyLimiter` | 15 min | 10 | `POST /authenticate/verify-email`, `/verify-email-link` | `auth.routes.js` |
 | `feedbackLimiter` | 60 min | 10 per signed-in user, 5 per IP for guests | `POST /feedback` (after `optionalAuth`, which tells the limiter who is asking) | `supporting/routes/feedback.routes.js`, `supporting/feedbackLimit.js` |
 | `resendVerifyLimiter` | 60 min | 3 | `POST /authenticate/resend-verification` | `auth.routes.js` |
 | `reactionLimiter` | 1 min | 10 | `POST /inline-feedback` (after `auth`) | `feedback/routes/inlineFeedback.routes.js` |
@@ -1311,6 +1337,10 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | `viewLimiter` | 10 min | 120 | `GET /challenges/:code` | `challenge/routes/challenge.routes.js` |
 | `playLimiter` | 10 min | 20 | `POST /challenges/:code/attempts` | `challenge/routes/challenge.routes.js` |
 | `joinViewLimiter` | 10 min | 120 | `GET /teacher-classes/join/:code` | `teacher/routes/teacherClass.routes.js` |
+| `demoLoginLimiter` | 60 min | 20 | `POST /demo/login` | `demo/routes/demo.routes.js` |
+| `publicPaperLimiter` | 60 min | 20 | `POST /question-paper/public/generate` | `question-paper/routes/questionPaper.routes.js` |
+| `swapLimiter` | 60 min | 150 | `/question-paper` swap and public availability routes | `question-paper/routes/questionPaper.routes.js` |
+| `orderLimiter`, `payLinkLimiter`, `quickAccountLimiter`, `interestLimiter` | 10, 10, 60, 10 min | 15, 20, 10, 30 | Board Sprint orders, pay links, quick account, interest and requests | `board-sprint/routes/boardSprint.routes.js` |
 
 ### 10.6 Email
 
@@ -1319,7 +1349,7 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 - Activity mail (skipped for users with `emailOptOut`): the challenge owner for each of the first 10 plays, and the inviter when a friend's referral gift unlocks. Both use `notificationTemplate.js`; failures are only logged.
 - Broadcast mail: campaigns (5.19) exclude users with `active: false` or `emailOptOut: true`, send in batches of 50 with `Promise.allSettled` and a 300 ms pause, and add `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers.
 - Unsubscribe tokens are stateless: `base64url(userId).base64url(HMAC-SHA256(userId, JWT_SECRET))`, verified with `timingSafeEqual`, no expiry (`src/shared/utils/unsubscribeToken.js`).
-- Templates: `src/shared/templates/email/` (`emailVerificationTemplate.js`, `passwordReset.js`, `passwordUpdate.js`, `emailChange.js`, `notificationTemplate.js`, `campaignTemplate.js`).
+- Templates: `src/shared/templates/email/` (`emailVerificationTemplate.js`, `emailVerifyLink.js`, `quickAccountWelcome.js`, `passwordReset.js`, `passwordUpdate.js`, `emailChange.js`, `notificationTemplate.js`, `campaignTemplate.js`).
 
 ### 10.7 Security measures
 
@@ -1332,7 +1362,7 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | Passwords | bcrypt cost 10; `password` field `select: false` on `User` |
 | Stored tokens | Refresh tokens, password-reset tokens, email-change codes and challenge claim tokens stored as SHA-256 hashes |
 | Token revocation | Single-use refresh tokens (atomic claim on rotation); revoke-all on password change or reset |
-| Input validation | Joi on auth, profile, content, questions, teacher, parent, principal, challenge, notification and admin LLM routes (67 route definitions); regex inputs escaped in log search (`escapeRegex`) |
+| Input validation | Joi on auth, profile, content, questions, teacher, parent, principal, challenge, notification and admin LLM routes ; regex inputs escaped in log search (`escapeRegex`) |
 | Public play and join pages | Challenge questions are served without answers and scored on the server; class join pages show no student names; both are IP rate limited |
 | Uploads | PDF MIME filter and 50 MB limit, memory storage, never written to disk |
 | Log hygiene | Sensitive keys masked, bodies truncated, ApiLog TTL 30 days |
@@ -1348,11 +1378,12 @@ All limiters use `express-rate-limit` with the default in-memory store, keyed by
 | Job | Trigger | Defined in | What it does |
 |---|---|---|---|
 | Achievement sweep | `node-cron` `35 11 * * *` (server local time, no `timezone` option) | `src/modules/supporting/jobs/achievementScheduler.js` | Loads every user ID and runs `badgeService.checkAndAwardBadges` sequentially as a safety net for `POST /badges/check` |
-| Daily notifications | `node-cron` `0 17 * * *` with `timezone: 'Asia/Kolkata'` (5 pm IST) | `src/modules/notification/jobs/notificationScheduler.js` | `sendGiftReminders`: one `gift_reminder` per invited friend who joined 20 h to 7 days ago and is still short of 3 answers (settles the gift instead if they already qualify). `sendTeacherMilestones`: one-time `class_milestone` notifications for unlocked class reports and certificates |
-| Keep-alive | `node-cron` `*/14 * * * *` | `src/shared/jobs/keepAlive.js` | `GET` the Backend's own `/ping` via `node-fetch` so the host does not idle; results ignored |
-| Absence alerts | `node-cron`, every 5 minutes, 7 am to 10 pm IST | `src/modules/attendance/jobs/absenceAlertScheduler.js` | Sends due parent alerts in the app, each claimed once |
+| Daily notifications | `node-cron` `0 17 * * *` and `0 19 * * *` with `timezone: 'Asia/Kolkata'` (5 pm and 7 pm IST) | `src/modules/notification/jobs/notificationScheduler.js` | `sendGiftReminders`: one `gift_reminder` per invited friend who joined 20 h to 7 days ago and is still short of 3 answers (settles the gift instead if they already qualify). `sendTeacherMilestones`: one-time `class_milestone` notifications for unlocked class reports and certificates. At 7 pm, `sendComebackNudges` sends `streak_reminder` to students quiet for 1, 3 or 7 days |
+| Keep-alive | `node-cron` `*/14 * * * *` | `src/shared/jobs/keepAlive.js` | `GET` the Backend's own `/ping` via `node-fetch` so the host does not idle (only when `RENDER_EXTERNAL_URL` is set); results ignored |
+| Absence alerts | `node-cron`, every 5 minutes, 07:00 to 21:55 IST | `src/modules/attendance/jobs/absenceAlertScheduler.js` | Sends due parent alerts in the app, each claimed once |
 | Account erasure | `node-cron` `0 3 * * *` IST | `src/modules/user/jobs/accountPurgeScheduler.js` | Erases accounts deleted more than 30 days ago |
 | Board Sprint reconcile | `node-cron` `*/10 * * * *` | `src/modules/board-sprint/jobs/purchaseReconcile.js` | Settles open orders with the gateway and retries receipt emails |
+| Demo school rebuild | `node-cron` `0 2 * * *` IST, and at startup if the demo is missing | `src/modules/demo/jobs/demoScheduler.js` | Rebuilds the public demo school |
 | Question generation | Poll with an empty pool, prefetch threshold, admin trigger, or upload pre-warm | `questions.service.js` | Fire-and-forget promise per (chapter, type, difficulty) job; state in `QuestionGenerationJob` |
 | Post-answer updates | After each `POST /user-answers/batch` | `progress.service.js` `_queueProgressUpdate` | Per-user promise chain: `applyAnswersToProgress`, `streakService.recordPractice`, `referralService.checkActivation` |
 | Post-session update | `setImmediate` after `PATCH /sessions/:id/end` | `progress.service.js` | `streakService.recordPractice` |
@@ -1369,12 +1400,12 @@ The cron jobs start through side-effect imports at the top of `index.js`. There 
 | Item | Detail |
 |---|---|
 | Framework | Jest 30 in native ESM mode (`NODE_OPTIONS=--experimental-vm-modules`); no Jest config file at the repo root (defaults) |
-| Layout | `src/modules/<module>/tests/*.test.js`: 78 files across 26 modules, including `auth` (3: service, refresh rotation, activity tracker), attendance, fees, gradebook and timetable, challenge, content (2: service, school-only classes), demo-school (2: service, users), notices, notifications (2: service, scheduler), onboarding (8), parent (4: dashboard routes, dashboard service, parent logins, student links), principal (2: account, dashboards), progress (2: service, user-data routes), question-paper, questions (3: service, bulk generation, demo guard), quiz (4: service, controller, homework service, homework routes), referral, school (2: service, document context), supporting (3: shared service, LLM service, LLM validator), teacher (5: service, class links, dashboard routes, cross-school routes, principal scope), user; roughly 830 `it`/`test` cases (grep count) |
+| Layout | `src/modules/<module>/tests/*.test.js` and `src/shared/tests/`: 88 test files covering 26 of the 28 modules plus the shared layer |
 | Route tests | The `*.routes.test.js` files and `userDataRoutes.test.js` mount the real router on a bare Express app listening on a random port, sign test JWTs and call it with `fetch`; controllers or services are mocked |
-| No tests | `ai-assistant`, `campaign`, `feedback`, `goal` |
+| No tests | `feedback`, `goal` |
 | Mocking | `jest.unstable_mockModule` declared before `await import()` of the service; Mongoose models mocked by module path; `logger.js` disables file and Loki transports when `NODE_ENV=test` |
 | Commands | `npm test` (all), `NODE_OPTIONS=--experimental-vm-modules npx jest path/to/file.test.js` (single file), `npm run lint`, `npm run lint:fix` |
-| CI | No CI workflow in the repo |
+| CI | GitHub Actions (`.github/workflows/ci.yml`): tests on pushes and pull requests to `main` and weekly; lint runs but does not block |
 | Other | `edu-platform-tester/` is a separate TypeScript/Playwright project with its own `package.json` and Jest config |
 
 More detail: [Testing](./development/testing.md).
@@ -1388,7 +1419,7 @@ Runtime and scaling:
 3. The global rate limiter is registered before `cors`, so a global 429 carries no CORS headers and browsers report it as a CORS failure (`index.js`).
 4. `DBConnection()` runs inside the `app.listen` callback, so the port accepts traffic before MongoDB is connected; Mongoose buffers queries until then.
 5. Graceful shutdown flushes API logs and closes the HTTP server but does not close the Mongo connection or wait for background tasks (10 s failsafe exit).
-6. Each PDF/PNG render launches its own Chromium instance; there is no browser pool.
+6. Each PDF/PNG render launches its own Chromium instance; there is no browser pool, only a limit of 2 concurrent renders.
 7. Admin metrics run full aggregations on every request; the leaderboards are cached for 2 minutes (6.5).
 8. Time zones are mixed: the badge sweep cron uses server local time while the notification cron is pinned to IST; streaks, daily challenges, activity days, notification grouping, the weekly leaderboard and the time-of-day badges use IST; the referral monthly cap uses UTC calendar months; the student dashboard's "today" stats use the IST day (`progress.service.js`).
 
@@ -1409,12 +1440,12 @@ Defects present at this commit:
 
 Integration and tooling:
 
-19. Conversation, `ai-agent/classes`, `ai-agent/tasks`, `ai-agent/health` and `ai-agent/generation/:id` calls use a bare `fetch` (with `correlationHeaders`) instead of `fetchWithTimeout`, so they have no effective timeout; no AI call is retried by the Backend.
-20. `supporting.service.js` imports `googleSheets.js`, which loads its Google credentials synchronously at import time; the process cannot start without them.
-21. Profile pictures are not uploaded anywhere (Cloudinary call commented out) and WhatsApp delivery is a logging mock.
-22. `npm test` uses POSIX inline environment syntax and needs a POSIX shell (Git Bash, WSL) on Windows.
-23. `scripts/` is gitignored, so seed and maintenance scripts referenced in repo docs may not exist in a given checkout.
-24. Joi validation covers 67 of 225 route definitions; the rest rely on controller and service checks.
+18. No AI call is retried by the Backend.
+19. `supporting.service.js` imports `googleSheets.js`, which loads its Google credentials synchronously at import time; the process cannot start without them.
+20. Profile pictures are not uploaded anywhere (Cloudinary call commented out).
+21. `npm test` uses POSIX inline environment syntax and needs a POSIX shell (Git Bash, WSL) on Windows.
+22. `scripts/` is gitignored, so seed and maintenance scripts referenced in repo docs may not exist in a given checkout.
+23. Joi validation does not cover every route; the rest rely on controller and service checks.
 
 ## 14. Related docs
 

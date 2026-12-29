@@ -163,7 +163,7 @@ GET /api/v1/quiz/questions/search
 **Query Parameters:**
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `chapterIds` | String | Yes | Comma-separated chapter IDs |
+| `chapterIds` | String | No | Comma-separated chapter IDs (none means every chapter of the subject) |
 | `classId` | String | Yes | Class ID (for access validation) |
 | `subjectId` | String | Yes | Subject ID (for access validation) |
 | `questionType` | String | No | `mcq` or `fillblanks` |
@@ -217,7 +217,6 @@ GET /api/v1/quiz/questions/search?chapterIds=ch1,ch2&classId=cls1&subjectId=sub1
 
 **Errors:**
 - `400` - Missing required fields (`MISSING_FIELDS`)
-- `400` - Invalid chapter IDs (`INVALID_CHAPTERS`)
 - `403` - Teacher not assigned to this class/subject (`ACCESS_DENIED`)
 
 ---
@@ -349,9 +348,9 @@ PUT /api/v1/quiz/:quizId
 
 ---
 
-#### 5. Delete Quiz (Draft Only)
+#### 5. Delete Quiz
 
-Delete a quiz and all its questions.
+A draft is removed with its questions (`deleteType: "hard"`). A closed quiz, or a published one whose deadline has passed, is hidden and its attempts are kept (`"soft"`). A published quiz that is still open is refused unless `?forceDelete=true` is passed.
 
 ```http
 DELETE /api/v1/quiz/:quizId
@@ -361,12 +360,14 @@ DELETE /api/v1/quiz/:quizId
 ```json
 {
   "success": true,
-  "message": "Quiz deleted successfully"
+  "message": "Quiz deleted successfully",
+  "data": { "deleteType": "hard" }
 }
 ```
 
 **Errors:**
-- `400` - Cannot delete a published quiz (`QUIZ_PUBLISHED`)
+- `400` - Quiz is still open (`QUIZ_ACTIVE`)
+- `400` - Already deleted (`ALREADY_DELETED`)
 
 ---
 
@@ -393,6 +394,7 @@ GET /api/v1/quiz/teacher/:teacherId
   "success": true,
   "data": {
     "quizzes": [...],
+    "counts": { "total": 25, "draft": 5, "published": 12, "closed": 8 },
     "pagination": {
       "page": 1,
       "limit": 10,
@@ -402,6 +404,10 @@ GET /api/v1/quiz/teacher/:teacherId
   }
 }
 ```
+
+---
+
+Each quiz also carries `effectiveStatus`: a published quiz whose deadline has passed is listed, filtered and counted as `closed`.
 
 ---
 
@@ -521,6 +527,7 @@ POST /api/v1/quiz/:quizId/publish
 **Errors:**
 - `400` - Already published (`ALREADY_PUBLISHED`)
 - `400` - No questions added (`NO_QUESTIONS`)
+- `400` - Deadline is in the past (`DEADLINE_EXPIRED`)
 
 ---
 
@@ -531,6 +538,10 @@ Prevents new attempts.
 ```http
 POST /api/v1/quiz/:quizId/close
 ```
+
+**Errors:**
+- `400` - Still a draft (`QUIZ_DRAFT`)
+- `400` - Already closed (`ALREADY_CLOSED`)
 
 ---
 
@@ -616,6 +627,18 @@ GET /api/v1/quiz/:quizId/analytics
   }
 }
 ```
+
+---
+
+#### 14. Homework Tracking
+
+For the quiz's own teacher. These power the **Who has done it** list.
+
+| Endpoint | What it does |
+|----------|--------------|
+| `GET /api/v1/quiz/:quizId/students` | Every assigned student with status (done, in progress, not done, never logged in), and a parent phone for a WhatsApp message where one exists |
+| `POST /api/v1/quiz/:quizId/remind` | Bell reminder to students who have not finished. Empty body; returns `{ reminded, alreadyReminded }` |
+| `PATCH /api/v1/quiz/:quizId/deadline` | Give more time. Body `{ "deadline": "<ISO date>" }`, later than the current one and in the future |
 
 ---
 
@@ -769,7 +792,7 @@ POST /api/v1/quiz/attempt/:attemptId/answer
 > [!TIP]
 > - Call this API whenever a student selects an answer
 > - If the student changes their answer, call again with the new answer
-> - The response includes immediate feedback based on quiz settings
+> - The response includes `isCorrect` and `marksObtained` for that answer
 
 **Errors:**
 - `400` - Already submitted (`ALREADY_SUBMITTED`)
@@ -876,6 +899,13 @@ GET /api/v1/quiz/attempt/:attemptId/result
 > - `never`: Never shown
 >
 > `attempt.canRetry` is `true` when the student may start another attempt (the quiz is still published, the deadline hasn't passed and attempts are left). `QuizResult` shows **Try Again** only then; it calls [Start Quiz Attempt](#2-start-quiz-attempt) and opens the new attempt.
+
+---
+
+#### Other attempt reads
+
+- `GET /api/v1/quiz/attempt/:attemptId`: an attempt's details for resuming, without correct answers
+- `GET /api/v1/quiz/:quizId/in-progress`: the in-progress attempt, or `404` (`NOT_FOUND`)
 
 ---
 
@@ -987,8 +1017,8 @@ stateDiagram-v2
     draft --> published: Publish
     draft --> [*]: Delete
     published --> closed: Close
-    published --> closed: Deadline Passed
-    closed --> [*]: Archive
+    published --> closed: Deadline Passed (shown as closed)
+    closed --> [*]: Delete (soft)
     
     note right of draft: Can edit everything
     note right of published: Students can attempt
@@ -1006,6 +1036,12 @@ stateDiagram-v2
 | `ALREADY_PUBLISHED` | 400 | Quiz is already published |
 | `ALREADY_CLOSED` | 400 | Quiz is already closed |
 | `NO_QUESTIONS` | 400 | Cannot publish quiz with no questions |
+| `DEADLINE_EXPIRED` | 400 | Cannot publish with a past deadline |
+| `QUIZ_DRAFT` | 400 | Cannot close a draft |
+| `QUIZ_ACTIVE` | 400 | Cannot delete a quiz that is still open |
+| `ALREADY_DELETED` | 400 | Quiz is already deleted |
+| `NO_DEADLINE` / `DEADLINE_IN_PAST` / `DEADLINE_NOT_LATER` | 400 | Deadline change refused |
+| `CONFLICT` | 409 | Quiz changed while extending the deadline |
 | `QUIZ_NOT_AVAILABLE` | 400 | Quiz not published |
 | `DEADLINE_PASSED` | 400 | Quiz deadline has passed |
 | `MAX_ATTEMPTS_REACHED` | 400 | Student reached max attempts |
@@ -1094,4 +1130,4 @@ try {
 
 ---
 
-*Last updated: 2026-01-16*
+*Last checked against the code: 2026-12-29*

@@ -13,8 +13,8 @@ Current status and recommended approach for testing the AskAideAI AI Service.
 **31 test files exist:**
 
 Integration tests (`tests/`):
-- `tests/test_api_endpoints.py` — API endpoint integration tests
-- `tests/test_progress.py` — Progress tracking tests
+- `tests/test_api_endpoints.py` — smoke calls to old unversioned insight paths, with no assertions
+- `tests/test_progress.py` — manual script with no `test_` functions (needs live MongoDB and an LLM)
 - `tests/test_feature_llm.py` — Per-feature LLM selection tests
 - `tests/test_active_llm.py` — Live LLM switching tests
 - `tests/test_llm_admin.py` — Admin LLM management tests
@@ -40,7 +40,7 @@ Unit tests (`tests/unit/`):
 - `tests/unit/test_warmup.py` — Background warm-up switch
 - `tests/unit/test_rag_payload_batching.py` — Grouped topic payload writes
 
-All tests use pytest.
+All tests use pytest. A bare `pytest` run collects only `tests/`.
 
 ## Running Tests
 
@@ -57,9 +57,8 @@ pytest tests/unit/ -v           # Unit tests only
 | Chunker | Yes | — |
 | Config | Yes | — |
 | RAG filter | Yes | — |
-| API endpoints | Yes (basic) | — |
-| Progress | Yes | — |
-| Teacher agent | Yes (basic) | — |
+| API endpoints | Smoke only | High |
+| Teacher agent | Yes | — |
 | **UploadService** | **No** | **High** |
 | **QueryService** | **No** | **High** |
 | GenerateQuestionService | Partial (context, over-asking, prompt, option letters, robustness) | Medium |
@@ -90,13 +89,17 @@ pytest tests/unit/ -v           # Unit tests only
 @pytest.fixture
 def mock_llm_service(mocker):
     mock = mocker.MagicMock()
-    mock.generate.return_value = [{"response": {"summary": "test"}}]
+    mock.get_response.return_value = [{"response": {"summary": "test"}}]
     return mock
 
 @pytest.fixture
-def service(mock_llm_service):
-    from services.upload_service import UploadService
-    return UploadService(llm_service=mock_llm_service)
+def service(mocker, mock_llm_service):
+    from services.query_service import QueryService
+    return QueryService(
+        rag_service=mocker.MagicMock(),
+        llm_service=mock_llm_service,
+        redis_db=mocker.MagicMock(),
+    )
 ```
 
 ### FastAPI endpoint test
@@ -112,15 +115,6 @@ def test_health_endpoint(client):
 @pytest.fixture
 def mock_qdrant(mocker):
     mock = mocker.patch("db.qdrant_db.QdrantDB")
-    mock.return_value.search.return_value = [...]
+    mock.return_value.search_by_text.return_value = [...]
     return mock
 ```
-
-## Coverage Goals
-
-| Metric | Current | Target |
-|--------|---------|--------|
-| Services tested | 4/10 (40%) | 8/10 (80%) |
-| Unit test coverage | ~20% | 60%+ |
-| Integration tests | 8 files | 8+ critical paths |
-| API endpoint coverage | Basic | All endpoints |

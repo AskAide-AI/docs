@@ -6,7 +6,7 @@ sidebar_position: 580
 
 # AskAide AI — System High-Level Design
 
-> **Verified against:** `frontend` @ `75ce259`, `Backend` @ `bf8e7df`, `ai-service` @ `e6043c7` (all `main`), 2026-09-26. Updated for the Backend and frontend changes through `Backend` @ `3b4489a` and `frontend` @ `ee0b6db` (2026-10-10): referrals, challenge a friend, teacher class links, in-app notifications, profile name and email change, single-use refresh tokens, per-answer saving. Updated again through `Backend` @ `a517e28`, `frontend` @ `d42433b` and `ai-service` @ `5f143a1` (2026-12-04): httpOnly auth cookies with an origin check, confirm-your-email, cached AI insights with daily AI limits, school operations (year-end promotion, class teachers, academic year and medium, absence alerts, fee and UDISE+ CSV exports), CBSE previous-year papers, model per AI feature, and the frontend's move to Cloudflare Pages.
+> **Verified against:** `frontend` @ `75ce259`, `Backend` @ `bf8e7df`, `ai-service` @ `e6043c7` (all `main`), 2026-09-26. Updated for the Backend and frontend changes through `Backend` @ `3b4489a` and `frontend` @ `ee0b6db` (2026-10-10): referrals, challenge a friend, teacher class links, in-app notifications, profile name and email change, single-use refresh tokens, per-answer saving. Updated again through `Backend` @ `a517e28`, `frontend` @ `d42433b` and `ai-service` @ `5f143a1` (2026-12-04): httpOnly auth cookies with an origin check, confirm-your-email, cached AI insights with daily AI limits, school operations (year-end promotion, class teachers, academic year and medium, absence alerts, fee and UDISE+ CSV exports), CBSE previous-year papers, model per AI feature, and the frontend's move to Cloudflare Pages. Spot-checked against `backend` @ `68918d9`, `frontend` @ `53e22e0` and `ai-service` @ `d10146b` (2026-12-29).
 > Component-level detail lives in the LLDs: [Frontend LLD](../frontend/lld.md) · [Backend LLD](../backend/lld.md) · [AI Service LLD](../ai-service/lld.md).
 
 ## 1. Purpose and scope
@@ -113,14 +113,14 @@ flowchart TB
 | Container | Technology | Responsibility | State it holds |
 |---|---|---|---|
 | Frontend | React 18.3, Vite 5.4, React Router 7, Redux Toolkit 2, Tailwind 3, axios, `vite-prerender-plugin`, `vite-plugin-pwa` | UI for all roles, client routing, SEO pages, answer buffering, polling for generated questions | Tokens and retry queues in `localStorage`, service-worker caches |
-| Backend | Node.js 18+ (ESM), Express 4.21, Mongoose 8.13, Joi, jsonwebtoken, node-cron, Winston, Brevo HTTPS API / SendGrid SDK, puppeteer-core | Auth, roles, all REST APIs, business rules, question bank and generation jobs, sessions, mastery, quizzes, referrals and challenges, teacher class links, in-app notifications, feedback, campaigns, PDF rendering, scheduled jobs, AI orchestration | MongoDB (74 models); per-process caches and rate-limit counters |
+| Backend | Node.js (ESM; CI uses 22), Express 4.21, Mongoose 8.13, Joi, jsonwebtoken, node-cron, Winston, Brevo HTTPS API / SendGrid SDK, puppeteer-core | Auth, roles, all REST APIs, business rules, question bank and generation jobs, sessions, mastery, quizzes, referrals and challenges, teacher class links, in-app notifications, feedback, campaigns, PDF rendering, scheduled jobs, AI orchestration | MongoDB (74 models); per-process caches and rate-limit counters |
 | AI Service | Python 3.11, FastAPI on uvicorn, Qdrant client, pymongo, Redis client, structlog, pypdfium2 | PDF ingestion (chunk, summarise, extract topics, embed), RAG retrieval, question generation, learning insights, teacher AI assistant | Qdrant vectors; a few MongoDB collections; in-memory upload task registry |
 
 ## 4. Deployment view
 
 | Component | Platform (source) | Process model | Keep-alive / notes |
 |---|---|---|---|
-| Frontend | Cloudflare Pages (since 2026-12-02) | Static files, uploaded by a GitHub Actions workflow on every push to `main` and after each weekly chapter-content refresh | `npm run build` generates `sitemap.xml` and `_redirects`, runs `vite build`, then prerenders about 500 public routes. `_redirects` forces trailing slashes on prerendered routes and falls back `/*` to `/index.html` |
+| Frontend | Cloudflare Pages (since 2026-12-02) | Static files, uploaded by a GitHub Actions workflow on every push to `main` and after each weekly chapter-content refresh | `npm run build` generates `sitemap.xml` and `_redirects`, runs `vite build`, then prerenders about 750 public routes. `_redirects` forces trailing slashes on prerendered routes and falls back `/*` to `/index.html` |
 | Backend | Render (code comments: trust proxy, SIGTERM on deploy, free-tier sleep) | One Node process (`node index.js`), no cluster | node-cron self-ping of `/ping` every 14 min; Chromium child processes per PDF/PNG render |
 | AI Service | Render, 512 MB instance (code comments) | One uvicorn process, no `--workers` | Self-ping every 120 s (`SELF_API_URL`), Qdrant keep-alive every `QDRANT_KEEPALIVE_SECONDS` (default 1800 s) |
 | MongoDB | Managed (Atlas per comments) | Shared by Backend and AI Service | Backend pool 10–50, `secondaryPreferred` reads |
@@ -145,7 +145,7 @@ flowchart TB
 | Browser | Frontend, Backend | Frontend | Access and refresh tokens (also set by the Backend as httpOnly cookies, see 8.1), answer and quiz retry queues, first-touch attribution (invite code, UTMs), a guest's pending challenge claim and pending class join (`localStorage`), post-logout redirect reason (`sessionStorage`), service-worker caches |
 | Local disk | Backend, AI Service | — | Rotating log files (ephemeral on Render); AI temp upload files, deleted after ingestion |
 
-- **Chapter PDFs are not stored.** The Backend buffers the upload in memory (50 MB limit) and forwards it; the AI Service writes it to a temp file for ingestion and then deletes it. After ingestion the Qdrant index is the only copy of chapter content.
+- **Chapter PDFs are not stored.** The Backend buffers the upload in memory (50 MB limit) and forwards it (the AI Service accepts at most 10 MB); the AI Service writes it to a temp file for ingestion and then deletes it. After ingestion the Qdrant index is the only copy of chapter content.
 - **Identifiers bridge the stores.** Mongo ObjectIds are the canonical ids; Qdrant payloads carry them as strings so vector searches can be filtered by class, subject and chapter.
 - **TTL data:** OTPs expire after 5 min, email-change codes after 10 min, refresh tokens at `expiresAt`, notifications 60 days after their last event, API logs after 30 days.
 - **Activity tracking:** the auth middleware upserts one `useractivitydays` row per signed-in user per IST day (`userId`, `day`, `accountType`, first and last seen) and sets `User.lastActiveAt`. Writes are throttled per user, not awaited, and never fail the request.
@@ -188,7 +188,7 @@ All business endpoints are under `/v1`; only `/ping`, `/health*` and `/metrics` 
 | `content.service.js` | `POST /v1/upload-document` | Chapter PDF ingestion (returns `202`, processed in background) | 120 s | Chapter saved without `ragIndexed` |
 | `content.service.js` | `POST /v1/delete-document` | Remove chapter vectors | 30 s | Logged; Mongo delete proceeds |
 | `content.service.js` | `POST /v1/search-document` | Check whether a chapter is indexed | 30 s | Reported per chapter |
-| `questions.service.js` | `POST /v1/generate-questions` | Question generation (two tiers per run) | 4 min | Job marked `failed`; auto-retry after 2 min cooldown |
+| `questions.service.js` | `POST /v1/generate-questions` | Question generation (two tiers per run) | 4 min | Job marked `failed`; auto-retry after 2 min cooldown (6 h after 3 failures in a row) |
 | `topicProgress.controller.js` | `GET /v1/ai-insights/chapter`, `/subject`, `/teacher/class` | Learning insights | 30 s | Error returned to the UI |
 | `ai-assistant` services | `POST /v1/ai-agent`, `/v1/ai-agent/stream`, `GET /v1/ai-agent/classes`, `/tasks`, `/generation/:id`, conversations | Teacher AI assistant | 10 min for generation | Error returned or streamed to the UI |
 
@@ -398,7 +398,7 @@ A teacher creates a link for a class + subject (+ section) with `POST /teacher-c
 
 | Risk | Mitigation |
 |---|---|
-| Slow or failing generation | Background job state machine: stale `processing` jobs restart after 5 min, failed jobs retry after a 2 min cooldown, and the 4 min AI timeout is shorter than the stale threshold so a hung call fails before a duplicate starts |
+| Slow or failing generation | Background job state machine: a running job writes a heartbeat, and a `processing` job silent for about 90 s is restarted; failed jobs retry after a 2 min cooldown (6 h after 3 failures in a row); each AI call times out after 4 min |
 | Empty question bank | Prefetch when the bank runs low; the frontend polls every 5 s (up to 60 times, paused on hidden tabs) |
 | Network loss while practising | Each practice answer is saved as soon as it is given, with a `localStorage` retry queue for failed saves; quiz answers saved one at a time with a per-attempt retry queue replayed on reconnect and before submit; offline banner |
 | Side effects failing | Notifications and owner emails are fire-and-forget and never fail the request that triggered them; daily-activity writes are not awaited; a missed referral activation is settled later (referral screen, daily job) |
@@ -429,6 +429,7 @@ All Backend jobs are `node-cron` schedules started when `index.js` imports them,
 Other scheduled jobs:
 
 - **Absence alerts:** every 5 minutes between 7 am and 10 pm IST, sends today's absent / half-day alerts that are 15 minutes old to linked parents (bell and push); more than half a section absent holds them for confirmation
+- **Demo school rebuild:** daily at 2 am IST (and shortly after boot if it is missing or half-built), resets the public demo school
 - **Account purge:** daily at 3 am IST, erases personal data of accounts deleted more than 30 days ago
 - **Board Sprint reconcile:** every 10 minutes, settles open payment orders and retries failed receipt emails
 

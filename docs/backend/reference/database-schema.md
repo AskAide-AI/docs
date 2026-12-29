@@ -6,8 +6,8 @@ sidebar_position: 450
 
 # AskAide AI - Database Schema
 
-**Last Updated:** 2026-12-06  
-**Database:** MongoDB with Mongoose ODM (69 registered models)
+**Last Updated:** 2026-12-29  
+**Database:** MongoDB with Mongoose ODM (74 registered models)
 
 ---
 
@@ -64,6 +64,9 @@ Section ──→ classTeacherId ──→ User (teacher)
 | emailVerifyExpires | Date | `select: false` | The link works until this time (7 days after it is sent) |
 | emailOptOut | Boolean | DEFAULT: false | Opted out of emails |
 | additionalDetails | ObjectId | REF: Profile, REQUIRED | Profile document |
+| image | String | REQUIRED | Profile image URL |
+| token, resetPasswordExpires | String, Date | | Hashed password-reset token and its expiry |
+| emailOptOutAt | Date | | When the user opted out of emails |
 | class | [ObjectId] | REF: Class | Classes the student can practise |
 | subject | [ObjectId] | REF: Subject | Subjects |
 | schoolId | ObjectId | REF: School | For institutional users and teachers with class links |
@@ -84,7 +87,7 @@ Section ──→ classTeacherId ──→ User (teacher)
 | createdAt | Date | AUTO | Timestamp |
 | updatedAt | Date | AUTO | Timestamp |
 
-**Indexes:** `userName` (unique), `email` (unique), `googleId` (sparse), `{ schoolId, studentRecord.apaar }` (unique, partial: one APAAR ID per school)
+**Indexes:** `userName` (unique), `email` (unique), `googleId` (sparse), `{ schoolId, admissionNo }` (unique, partial), `{ sectionId, accountType }` (partial), `{ schoolId, studentRecord.apaar }` (unique, partial: one APAAR ID per school)
 
 ---
 
@@ -93,10 +96,13 @@ Section ──→ classTeacherId ──→ User (teacher)
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| userId | ObjectId | REF: User, REQUIRED | User reference |
-| phone | String | | Phone number |
-| avatar | String | | Profile image URL |
-| bio | String | | User biography |
+| gender | String | DEFAULT: null | Gender |
+| dateOfBirth | Date | DEFAULT: null | Date of birth |
+| about | String | DEFAULT: null | About text |
+| contactNumber | String | DEFAULT: null | Phone number |
+| achievements | [Object] | | Earned badges: `id`, `title`, `description`, `earnedDate`, `icon` |
+
+The user points to its profile through `User.additionalDetails`; a profile holds no user id.
 
 ---
 
@@ -122,7 +128,9 @@ Section ──→ classTeacherId ──→ User (teacher)
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| name | String | REQUIRED | Section name (A, B, C) |
+| name | String | REQUIRED, uppercase | Section name (A, B, C) |
+| displayName | String | | Label such as `9th - A`, filled in on save |
+| maxStrength, currentStrength | Number | DEFAULT: 40, 0 | Capacity and head count |
 | schoolId | ObjectId | REF: School, REQUIRED | School reference |
 | classId | ObjectId | REF: Class, REQUIRED | Class reference |
 | medium | String | ENUM (same list as `School.mediums`) or null, DEFAULT: null | Medium of instruction for this section; null means the school's own |
@@ -150,10 +158,13 @@ Section ──→ classTeacherId ──→ User (teacher)
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| name | String | REQUIRED | Subject name |
-| code | String | REQUIRED | Short code (MAT, ENG, etc.) |
+| name | String | REQUIRED, ENUM | Mathematics, Physics, Chemistry, Science, Biology, English, Hindi, Social Studies, Computer Science, Economics, Business Studies, Accountancy, EVS, Computer, General Knowledge, Drawing |
+| code | String | REQUIRED, uppercase | Short code; defaults to the first three letters of the name |
 | classId | ObjectId | REF: Class, REQUIRED | Class reference |
 | isActive | Boolean | DEFAULT: true | Soft delete flag |
+| schoolOnly | Boolean | DEFAULT: false | Used by the school office only |
+
+**Indexes:** `{ name, classId }` (unique), `{ classId, isActive, name }`
 
 ---
 
@@ -165,11 +176,14 @@ Section ──→ classTeacherId ──→ User (teacher)
 | name | String | REQUIRED | Chapter name |
 | subjectId | ObjectId | REF: Subject, REQUIRED | Subject reference |
 | classId | ObjectId | REF: Class, REQUIRED | Class reference |
+| description | String | | Description |
 | order | Number | REQUIRED | Display order |
-| pdfUrl | String | | Uploaded PDF URL |
 | isActive | Boolean | DEFAULT: true | Soft delete flag |
-| hidden | Boolean | DEFAULT: false | Test/internal content — filtered out everywhere with `hidden: { $ne: true }` |
-| ragIndexed | Boolean | DEFAULT: false | Whether the chapter PDF has been ingested into the AI service's vector store |
+| hidden | Boolean | DEFAULT: false | Test/internal content, filtered out with `hidden: { $ne: true }` |
+| ragIndexed | Boolean | DEFAULT: false | Whether the chapter PDF has been ingested into the AI service's vector store (the PDF itself is not stored) |
+| createdAt | Date | DEFAULT: now | Timestamp |
+
+**Indexes:** `{ name, subjectId, classId }` (unique), `{ subjectId, isActive, order }`
 
 ---
 
@@ -178,9 +192,12 @@ Section ──→ classTeacherId ──→ User (teacher)
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| name | String | REQUIRED | Topic name |
+| title | String | REQUIRED | Topic title |
+| slug | String | REQUIRED | Slug built from the topic and class |
 | description | String | | Topic description |
-| isActive | Boolean | DEFAULT: true | Soft delete flag |
+| keywords | [String] | | Keywords |
+| status | String | ENUM, DEFAULT: active | active, inactive |
+| createdAt, updatedAt | Date | AUTO | Timestamps |
 
 ---
 
@@ -191,8 +208,12 @@ Section ──→ classTeacherId ──→ User (teacher)
 |--------|------|-------------|-------------|
 | chapterId | ObjectId | REF: Chapter, REQUIRED | Chapter reference |
 | topicId | ObjectId | REF: Topic, REQUIRED | Topic reference |
+| classId | ObjectId | REF: Class, REQUIRED | Class reference |
+| subjectId | ObjectId | REF: Subject, REQUIRED | Subject reference |
+| order | Number | REQUIRED | Position of the topic |
+| createdAt, updatedAt | Date | AUTO | Timestamps |
 
-**Purpose:** Many-to-many junction table
+**Purpose:** Many-to-many junction table. **Indexes:** `{ chapterId, topicId, classId, subjectId, order }` (unique)
 
 ---
 
@@ -203,14 +224,16 @@ Section ──→ classTeacherId ──→ User (teacher)
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| chapterId | ObjectId | REF: Chapter | Chapter reference |
-| topicId | ObjectId | REF: Topic | Topic reference |
+| chapterId | ObjectId | REF: Chapter, REQUIRED | Chapter reference |
+| topicIds | [ObjectId] | REF: Topic | Topics the question covers |
 | questionText | String | REQUIRED | Question content |
+| normalizedText | String | REQUIRED | SHA-256 of the normalised question text, set on save and used to drop duplicates |
 | options | [String] | | MCQ options |
 | correctAnswer | String | REQUIRED | Correct answer |
 | explanation | String | REQUIRED | Answer explanation |
 | questionType | String | REQUIRED, ENUM | mcq, fillblanks |
 | difficulty | String | REQUIRED, ENUM | Easy, Medium, Hard |
+| createdAt | Date | DEFAULT: now | Timestamp |
 
 ---
 
@@ -241,12 +264,15 @@ Section ──→ classTeacherId ──→ User (teacher)
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | userId | ObjectId | REF: User, REQUIRED | User reference |
-| classId | ObjectId | REF: Class | Class reference |
+| classId | ObjectId | REF: Class, REQUIRED | Class reference |
 | subject | String | REQUIRED | Subject name |
 | chapter | String | REQUIRED | Chapter name |
 | questionType | String | REQUIRED, ENUM | mcq, fillblanks |
 | difficulty | String | REQUIRED, ENUM | Easy, Medium, Hard |
 | score | Number | DEFAULT: 0 | Final score |
+| totalquestions | Number | DEFAULT: 0 | Questions answered |
+| totalcorrectquestions | Number | DEFAULT: 0 | Correct answers |
+| createdAt | Date | DEFAULT: now | Start time |
 | endedAt | Date | | Session end time |
 
 ---
@@ -259,11 +285,18 @@ Section ──→ classTeacherId ──→ User (teacher)
 | userId | ObjectId | REF: User, REQUIRED | User reference |
 | sessionId | ObjectId | REF: Session, REQUIRED | Session reference |
 | questionId | ObjectId | REF: Question, REQUIRED | Question reference |
-| topicId | ObjectId | REF: Topic | **NEW** Topic reference |
-| userAnswer | String | REQUIRED | User's answer |
+| subjectId | ObjectId | REF: Subject, REQUIRED | Subject reference |
+| chapterId | ObjectId | REF: Chapter, REQUIRED | Chapter reference |
+| selectedOption | String | REQUIRED | Chosen option |
+| selectedAnswer | String | REQUIRED | Chosen answer |
 | isCorrect | Boolean | REQUIRED | Correctness flag |
-| timeSpent | Number | | Seconds taken |
-| difficulty | String | ENUM | Easy, Medium, Hard |
+| timeSpent | Number | REQUIRED | Seconds taken |
+| difficulty | String | REQUIRED, ENUM | easy, medium, hard (lowercase) |
+| batchNumber | Number | REQUIRED | Batch within the session |
+| sessionSequence | Number | REQUIRED | Position within the session |
+| createdAt, updatedAt | Date | AUTO | Timestamps |
+
+Topics are not stored on the answer; topic progress reads `Question.topicIds`.
 
 ---
 
@@ -286,17 +319,20 @@ Section ──→ classTeacherId ──→ User (teacher)
 | mediumCorrect | Number | DEFAULT: 0 | Medium correct answers |
 | hardCorrect | Number | DEFAULT: 0 | Hard correct answers |
 | avgTimeSpent | Number | | Average time in seconds |
+| distinctQuestionIds | [ObjectId] | DEFAULT: [] | Different questions answered (evidence for the higher mastery states) |
 | lastPracticedAt | Date | | Last practice timestamp |
 | masteryScore | Number | 0.0 - 1.0 | Weighted mastery score |
 | masteryState | String | ENUM | WEAK, LEARNING, PRACTICING, MASTERED |
 
-**Indexes:** `{ userId, topicId }` (compound)
+**Indexes:** `{ userId, topicId, chapterId }` (unique)
 
 **Mastery Calculation:**
 ```javascript
 masteryScore = (easyCorrect × 0.25 + mediumCorrect × 0.35 + hardCorrect × 0.40) 
              / (easyAttempts × 0.25 + mediumAttempts × 0.35 + hardAttempts × 0.40)
 ```
+
+Only tiers that were attempted count in both sums. A slow average time (over 60 seconds) multiplies the score by 0.9.
 
 ---
 
@@ -349,9 +385,12 @@ A teacher's class join link (`/join/:code`).
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| userId | ObjectId | REF: User, REQUIRED | User reference |
-| type | String | REQUIRED | Achievement type |
-| earnedAt | Date | AUTO | Date earned |
+| id | String | REQUIRED, UNIQUE | Badge id |
+| title | String | REQUIRED | Badge title |
+| description | String | REQUIRED | Description |
+| icon | String | REQUIRED | Icon |
+
+Earned badges are stored on `Profile.achievements`.
 
 ---
 
@@ -361,7 +400,7 @@ A teacher's class join link (`/join/:code`).
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | email | String | REQUIRED | User email |
-| otp | String | REQUIRED | 6-digit OTP |
+| otp | String | REQUIRED | SHA-256 of the 6-digit OTP |
 | attempts | Number | DEFAULT: 0 | Wrong tries so far |
 | createdAt | Date | DEFAULT: now (per document) | Creation time; also drives the expiry |
 
@@ -408,16 +447,20 @@ A pending change of a user's login email. The code goes to the new address; the 
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| method | String | | HTTP method |
-| url | String | | Request URL |
-| statusCode | Number | | Response status |
-| requestBody | Object | | Request payload |
-| responseBody | Object | | Response payload |
+| correlationId | String | | Request id |
+| method | String | REQUIRED, ENUM | GET, POST, PUT, DELETE, PATCH |
+| endpoint | String | REQUIRED | Path without the query string |
+| query, body | Mixed | | Query and masked request body |
+| responseStatus | Number | REQUIRED | Response status |
+| responseBody | Mixed | | Kept for errors |
 | userId | ObjectId | REF: User | Authenticated user |
-| ip | String | | Client IP |
-| userAgent | String | | Client user agent |
-| duration | Number | | Request duration (ms) |
-| createdAt | Date | AUTO | Timestamp |
+| sessionId | ObjectId | REF: Session | Session, when present |
+| ip, userAgent | String | | Client details |
+| processingTime | Number | REQUIRED | Request duration (ms) |
+| error | String | | Error message |
+| createdAt | Date | DEFAULT: now | Timestamp |
+
+**Indexes:** `{ endpoint, createdAt }`, `{ userId, createdAt }`, `correlationId`, TTL on `createdAt` (30 days)
 
 ---
 
@@ -449,6 +492,7 @@ A pending change of a user's login email. The code goes to the new address; the 
 | publishedAt | Date | | Publication timestamp |
 | closedAt | Date | | Closure timestamp |
 | isDeleted | Boolean | DEFAULT: false | Soft delete flag |
+| deletedAt | Date | DEFAULT: null | When it was deleted |
 
 **Indexes:** `{ createdBy, status }`, `{ classId, subjectId, status }`, `{ status, settings.deadline }`
 
@@ -512,9 +556,7 @@ A pending change of a user's login email. The code goes to the new address; the 
 | answeredAt | Date | DEFAULT: now | Answer timestamp |
 | timeTaken | Number | REQUIRED | Seconds for this question |
 
-**Indexes:** `{ quizAttemptId }`, `{ quizQuestionId }`
-
----
+**Indexes:** `{ quizAttemptId }`, `{ quizQuestionId }`, `{ quizAttemptId, answeredAt }`
 
 ---
 
@@ -525,11 +567,10 @@ A pending change of a user's login email. The code goes to the new address; the 
 |--------|------|-------------|-------------|
 | name | String | REQUIRED | Prospect name |
 | schoolName | String | REQUIRED | Prospect school |
-| whatsappNumber | String | REQUIRED | Contact number |
-| source | String | DEFAULT: 'public_paper_gen' | Lead source |
-| converted | Boolean | DEFAULT: false | Whether became a user |
-| paperIds | [ObjectId] | REF: QuestionPaper | Papers requested |
-| createdAt | Date | AUTO | Timestamp |
+| contactInfo | String | REQUIRED | Contact details |
+| paperId | ObjectId | REF: QuestionPaper | Paper requested |
+| source | String | DEFAULT: 'public_paper_generator' | Lead source |
+| createdAt, updatedAt | Date | AUTO | Timestamps |
 
 ---
 
@@ -674,7 +715,7 @@ One friend's play of a challenge. Guests play without an account and claim the a
 | claimTokenHash | String | `select: false` | SHA-256 of the single-use claim token; removed once claimed |
 | claimedAt | Date | | When the attempt was linked to an account |
 
-**Indexes:** `{ challengeId, score: -1, createdAt: 1 }`, `{ userId, challengeId }`
+**Indexes:** `{ challengeId, score: -1, createdAt: 1 }`, `{ userId, challengeId }`, `{ challengeId, userId }` (unique for signed-in players)
 
 ---
 
@@ -752,10 +793,10 @@ A SuperAdmin message put into users' notification bells. Sending writes one `ann
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
 | userId | ObjectId | REF: User, REQUIRED, UNIQUE | Student reference |
-| dailyGoal | Number | DEFAULT: 20 | Questions per day target |
-| lastResetDate | Date | | Last daily reset timestamp |
-| createdAt | Date | AUTO | Timestamp |
-| updatedAt | Date | AUTO | Timestamp |
+| dailyGoal | Number | DEFAULT: 20, 5 to 200 | Questions per day target |
+| currentProgress | Number | DEFAULT: 0 | Progress counter |
+| lastResetDate | String | DEFAULT: null | Last daily reset day |
+| createdAt, updatedAt | Date | AUTO | Timestamps |
 
 ---
 
@@ -764,12 +805,17 @@ A SuperAdmin message put into users' notification bells. Sending writes one `ann
 
 | Column | Type | Constraints | Description |
 |--------|------|-------------|-------------|
-| parentId | ObjectId | REF: User, REQUIRED | Parent user |
-| studentId | ObjectId | REF: User, REQUIRED | Linked student |
-| relationship | String | | Optional label (e.g., "son", "daughter") |
-| createdAt | Date | AUTO | Timestamp |
+| parent_id | ObjectId | REF: User, REQUIRED | Parent user |
+| student_id | ObjectId | REF: User, REQUIRED | Linked student |
+| school_id | ObjectId | REF: School, REQUIRED | School |
+| class_id | ObjectId | REF: Class, REQUIRED | Class |
+| section_id | ObjectId | REF: Section | Section |
+| relationship | String | ENUM, DEFAULT: guardian | father, mother, guardian |
+| isPrimary | Boolean | DEFAULT: true | Primary contact |
+| notificationPreferences | Object | | `weeklyReport`, `dailyActivity`, `achievementAlerts`, `lowPerformanceAlerts` |
+| createdAt, updatedAt | Date | AUTO | Timestamps |
 
-**Indexes:** `{ parentId, studentId }` (unique compound)
+**Indexes:** `{ parent_id, student_id, school_id }` (unique), `{ parent_id, isPrimary }`, `{ student_id }`
 
 ---
 
@@ -819,10 +865,15 @@ A SuperAdmin message put into users' notification bells. Sending writes one `ann
 |--------|------|-------------|-------------|
 | userId | ObjectId | REF: User, REQUIRED | User reference |
 | sessionId | ObjectId | REF: Session | Session reference |
-| reaction | String | ENUM | happy, neutral, sad |
+| reaction | String | REQUIRED, ENUM | positive, neutral, negative |
+| comment | String | MAX: 500, DEFAULT: '' | Optional comments |
 | npsScore | Number | MIN: 0, MAX: 10 | Net Promoter Score |
-| feedbackText | String | | Optional comments |
-| createdAt | Date | AUTO | Timestamp |
+| subject, chapter, difficulty | String | | Session context |
+| sessionScore | Number | | Accuracy in the session |
+| feedbackType | String | ENUM, DEFAULT: session_reaction | session_reaction, nps_survey, behavioral_prompt |
+| createdAt, updatedAt | Date | AUTO | Timestamps |
+
+**Indexes:** `{ userId, sessionId }` (unique, sparse), `{ subject, createdAt }`, `{ userId, feedbackType, createdAt }`
 
 ---
 
@@ -861,6 +912,18 @@ A private message to the team from the public feedback page or the in-app report
 | BoardSprintOpen | First time a signed-in user opened each paper (`userId`, `paperId`, `free`) |
 | BoardSprintInterest | Who saw or tapped the buy card (random browser id) and the notify list |
 | BoardSprintRequest | "I want this" for packs not yet available |
+
+---
+
+## Other Models
+
+| Model | File | Holds |
+|-------|------|-------|
+| RefreshToken | `src/modules/auth/models/refreshToken.model.js` | `userId`, hashed `token`, `expiresAt` (TTL), `revoked`, `revokedAt`, `ip`, `userAgent` |
+| InlineFeedback | `src/modules/feedback/models/inlineFeedback.model.js` | One `positive` or `negative` reaction per user and feature, with a `context` object |
+| Suggestion | `src/modules/feedback/models/suggestion.model.js` | `title`, `description`, `category` (bug, feature, improvement), `status` (under_review, planned, in_progress, shipped, declined), `upvoteCount`, admin reply, `isHidden` |
+| SuggestionUpvote | `src/modules/feedback/models/suggestionUpvote.model.js` | `suggestionId`, `userId` (unique pair) |
+| Campaign | `src/modules/campaign/models/campaign.model.js` | `title`, `subject`, `body`, target roles/school/users, `status` (draft, sending, sent, failed), `sentAt`, `stats`, `createdBy` |
 
 ---
 
@@ -952,7 +1015,7 @@ Append-only money-in event. Corrections are new REFUND rows, never edits.
 | rejectReason | String | MAX: 300 | Why a claim was rejected; the parent sees it |
 | allocations | [Object] | | For a multi-bill payment: `invoiceId`, `amountPaise`, `discountPaise` per bill. Empty for a single-bill payment |
 
-**Indexes:** `{ schoolId, receiptNo }` (unique), `{ schoolId, transactionRef }` (unique, partial), `{ schoolId, clientRequestId }` (unique, partial), `{ reversesPaymentId }` (unique, partial), `{ invoiceId, status }`
+**Indexes:** `{ schoolId, receiptNo }` (unique), `{ schoolId, transactionRef }` (unique, partial), `{ schoolId, clientRequestId }` (unique, partial), `{ reversesPaymentId }` (unique, partial), `{ invoiceId, status }`, `{ schoolId, studentId }` (unique while a parent claim is PENDING), `{ schoolId, status, createdAt }`
 
 ### FeeSettings
 **File:** `src/modules/fees/models/feeSettings.model.js`
@@ -998,7 +1061,9 @@ One register per section per IST day. The whole list is submitted at once, and t
 | date | Date | REQUIRED | IST midnight, stored as UTC |
 | status | String | ENUM, DEFAULT: DRAFT | DRAFT, SUBMITTED, LOCKED |
 | entries | [Object] | | Per student: `studentId`, `status` (PRESENT, ABSENT, HALFDAY, LEAVE), `source` (manual, device) |
-| presentCount | Number | DEFAULT: 0 | Summary count |
+| presentCount, absentCount, halfDayCount | Number | DEFAULT: 0 | Summary counts |
+| periodMode | Boolean | DEFAULT: false | Register is kept by period |
+| editReason | String | DEFAULT: null | Why a locked register was changed |
 | markedBy, lastMarkedBy, editedAfterLockBy | ObjectId | REF: User | Who marked, last changed it, and who edited after a lock |
 
 **Indexes:** `{ sectionId, date }` (unique), `{ schoolId, date, status }`
@@ -1032,6 +1097,7 @@ Period register (only when period tracking is on), one per day and period.
 | leaveType | String | ENUM | CL, SL, EL, LWP |
 | source | String | ENUM, DEFAULT: manual | manual, device |
 | markedBy, regularizedBy | ObjectId | REF: User | Who marked and who regularised |
+| regularizeReason | String | | Why it was regularised |
 
 **Indexes:** `{ schoolId, staffId, date }` (unique), `{ schoolId, date, status }`
 
@@ -1093,8 +1159,9 @@ One row per school.
 | versionId | ObjectId | REF: TimetableVersion, REQUIRED | Grid version |
 | schoolId, sectionId, subjectId | ObjectId | REQUIRED | Scope |
 | teacherId | ObjectId | REF: User, REQUIRED | Teacher of the period |
-| weekday | Number | REQUIRED | 0 = Sunday to 6 = Saturday |
-| periodNo | Number | REQUIRED | Period |
+| weekday | Number | REQUIRED, 1 to 6 | 1 = Monday to 6 = Saturday |
+| periodNo | Number | REQUIRED, 1 to 12 | Period |
+| room | String | MAX: 20, DEFAULT: null | Room |
 
 **Indexes:** `{ versionId, sectionId, weekday, periodNo }` (unique), `{ versionId, teacherId, weekday, periodNo }` (unique), `{ schoolId, teacherId, weekday }`
 
@@ -1111,6 +1178,7 @@ Cover for one absent teacher's period on one date.
 | absentTeacherId, substituteTeacherId | ObjectId | REF: User, REQUIRED | Who is out and who covers |
 | status | String | ENUM | ASSIGNED, CANCELLED |
 | assignedBy, cancelledBy | ObjectId | REF: User | Who assigned and cancelled |
+| reason, cancelReason | String | `reason` REQUIRED, 5 to 500 chars | Why |
 
 **Indexes:** `{ schoolId, sectionId, date, periodNo }` (unique), `{ schoolId, substituteTeacherId, date }`, `{ schoolId, date, status }`
 
@@ -1126,7 +1194,7 @@ Cover for one absent teacher's period on one date.
 | classId, sectionId | ObjectId | REF: Class, Section | Audience for class or section notices |
 | lastDate | Date | DEFAULT: null | Optional last date |
 | createdBy | ObjectId | REF: User, REQUIRED | Author |
-| createdByName | String | | Author's name, shown on the parent's notice
+| createdByName | String | | Author's name, shown on the parent's notice |
 | editedAt | Date | DEFAULT: null | Set when edited |
 
 **Indexes:** `{ schoolId, createdAt: -1 }`
@@ -1141,6 +1209,7 @@ One row when a parent has seen a notice ("seen by").
 | noticeId | ObjectId | REF: Notice, REQUIRED | Notice |
 | parentId | ObjectId | REF: User, REQUIRED | Parent who saw it |
 | schoolId | ObjectId | REF: School, REQUIRED | School |
+| readAt | Date | DEFAULT: now | When it was seen |
 
 **Indexes:** `{ noticeId, parentId }` (unique), `{ parentId }`
 
@@ -1296,6 +1365,9 @@ Database indexes are critical for query performance. The following indexes have 
 // Compound index for question bank queries
 { chapterId: 1, questionType: 1, difficulty: 1 }
 
+// Duplicate protection
+{ chapterId: 1, questionType: 1, normalizedText: 1 }  // unique
+
 // Additional indexes for filtered lookups
 { chapterId: 1 }
 { difficulty: 1 }
@@ -1323,11 +1395,6 @@ Database indexes are critical for query performance. The following indexes have 
 // User progress tracking
 { userId: 1, subjectId: 1, chapterId: 1 }
 
-// Optimized indexes for common query patterns
-{ sessionId: 1 }
-{ userId: 1, createdAt: -1 }
-{ userId: 1, subjectId: 1, chapterId: 1, difficulty: 1 }
-
 // Leaderboards: the weekly one filters on createdAt alone, the subject one on subjectId
 { createdAt: -1 }
 { subjectId: 1, userId: 1, questionId: 1 }
@@ -1339,7 +1406,7 @@ Database indexes are critical for query performance. The following indexes have 
 **Purpose:**
 - Fast retrieval of user answers for sessions
 - Optimized for progress calculations and dashboard aggregations
-- Supports filtering by subject, chapter, and difficulty
+- Supports filtering by subject and chapter
 - The unique `{ sessionId, questionId }` index backs the server's own check that drops answers already saved. A database that still holds duplicate rows cannot build it until they are removed with the dry-run-by-default script `src/modules/progress/scripts/dedupeUserAnswers.js` (`--apply` writes)
 
 ---
@@ -1418,7 +1485,7 @@ No manual script is needed. (`scripts/` is gitignored, so an older `scripts/crea
    - Better performance for data enrichment
 
 4. **Use caching for frequently accessed data**
-   - 95% faster for cached requests
+   - Faster cached reads
    - Reduces database load
    - Better scalability
 
@@ -1441,7 +1508,7 @@ Target metrics:
 
 ---
 
-*Last Updated: 2026-10-10*
+*Last Updated: 2026-12-29*
 
 *See [ARCHITECTURE.md](../architecture) for how models are used in the application.*
 

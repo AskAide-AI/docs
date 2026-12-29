@@ -6,7 +6,7 @@ sidebar_position: 360
 
 # Backend Module Reference
 
-There are 27 module folders. All follow `src/modules/<name>/` with `controllers`, `services`, `validators`, `routes`, `models` and `tests` subfolders (not every module has all of them). Paths below are relative to `/api/v1`.
+There are 28 module folders. All follow `src/modules/<name>/` with `controllers`, `services`, `validators`, `routes`, `models` and `tests` subfolders (not every module has all of them). Paths below are relative to `/api/v1`.
 
 ## Auth Module
 
@@ -16,14 +16,15 @@ There are 27 module folders. All follow `src/modules/<name>/` with `controllers`
 | Endpoint | Method | Auth | Description |
 |----------|--------|------|-------------|
 | `/authenticate/login` | POST | Rate-limited | `{ userName, password }` → `{ user, tokens }` |
-| `/authenticate/signup` | POST | Rate-limited | `{ userName, email, password, confirmPassword, name, accountType?, referralCode?, acquisition? }` → `{ user, tokens, referral }`. `accountType` is `Student` (default) or `Teacher`; any other value gets `400` (`INVALID_ACCOUNT_TYPE`) |
+| `/authenticate/signup` | POST | Rate-limited | `{ userName, email, password, confirmPassword, name, accountType?, referralCode?, acquisition? }` → `{ user, tokens, referral }`. `accountType` is `Student` (default) or `Teacher`; any other value gets `400` |
 | `/authenticate/google` | POST | Rate-limited | `{ idToken, referralCode?, accountType?, acquisition? }` → `{ user, tokens, isNewUser, referral }`. `accountType` (`Student` or `Teacher`) is used only when this login creates the account |
 | `/authenticate/refresh` | POST | - | Token refresh; the token comes from the body or the `aa_rt` cookie (each refresh token works once, with a 2 to 60 second retry grace) |
 | `/authenticate/logout` | POST | - | Revoke refresh token (body or `aa_rt` cookie) and clear the auth cookies |
 | `/authenticate/changepassword` | POST | auth | Password change |
-| `/authenticate/reset-password-token` | POST | - | Send reset email |
-| `/authenticate/reset-password` | POST | - | Reset with token |
-| `/authenticate/verify-email` | POST | - | OTP verification |
+| `/authenticate/sendotp` | POST | Rate-limited | Send an OTP to an email |
+| `/authenticate/reset-password-token` | POST | Rate-limited | Send reset email |
+| `/authenticate/reset-password` | POST | Rate-limited | Reset with token |
+| `/authenticate/verify-email` | POST | Rate-limited | OTP verification |
 | `/authenticate/verify-email-link` | POST | Rate-limited | `{ token }` from the signup email's link → `{ verified: true }`; `400 VERIFY_LINK_INVALID` when expired or used |
 | `/authenticate/resend-verification` | POST | auth, 3 per hour per IP | New confirmation link for the signed-in user → `{ sent: true }` or `{ alreadyVerified: true }` |
 
@@ -54,7 +55,6 @@ There are 27 module folders. All follow `src/modules/<name>/` with `controllers`
 | `/profile/email/request-change` | POST | auth, 10 per 15 min per IP | `{ email }` → emails a 6-digit code to the **new** address. The account is unchanged until the code is entered |
 | `/profile/email/confirm-change` | POST | auth, 10 per 15 min per IP | `{ code }` → switches the login email and tells the old address |
 | `/profile/display-picture` | PUT/DELETE | auth | Set or remove the picture |
-| `/profile/delete` | DELETE | auth | Delete own account |
 | `/profile/public/:userId` | GET | none | Public profile: `_id`, `name`, `image`, `accountType`, `createdAt`; for a Student also `streak` (`currentStreak`, `longestStreak`) and `stats` (`questionsAnswered`, `accuracy`, `subjectsCount`) |
 | `/student/create`, `/student/get-all`, `/student/:id` | POST/GET/PUT/DELETE | teacher or principal | School-managed student accounts. `get-all` returns the newest first, at most `MAX_STUDENT_LIST` (default 5000) rows, as plain objects |
 
@@ -70,13 +70,16 @@ There are 27 module folders. All follow `src/modules/<name>/` with `controllers`
 | `/classes` | GET | auth | List practice classes (6th to 12th). `?schoolOnly=include` also returns the school-only classes (Nursery, LKG, UKG, 1st to 5th) for school setup screens |
 | `/subjects` | GET | auth | List subjects |
 | `/subjects/class/:classId` | GET | auth | Subjects by class |
-| `/chapters` | POST | teacher | Create chapter |
-| `/chapters/create-with-pdf` | POST | teacher | Multipart PDF + metadata — triggers AI RAG |
+| `/chapters` | POST | SuperAdmin | Create chapter |
+| `/chapters/create-with-pdf` | POST | SuperAdmin | Multipart PDF + metadata — triggers AI RAG |
 | `/chapters/check-rag-status` | POST | auth | Check AI RAG data existence |
 | `/chapters/class/:classId/subject/:subjectId` | GET | none | Chapters with topics |
-| `/chapters` | DELETE | teacher | Delete chapters (also calls AI delete-document) |
+| `/chapters` | DELETE | SuperAdmin | Delete chapters (also calls AI delete-document) |
 | `/topic` | POST | teacher | Create topic |
 | `/topic/get-topics-by-chapter/:chapterId` | GET | auth | Topics by chapter |
+| `/topic/create-topic-mapping` | POST | teacher | Link topics to a chapter |
+| `/study/configuration` | GET | none | Class, subject and chapter hierarchy for the study screens |
+| `/study/filter` | GET | auth | Study configuration |
 
 ## Questions Module
 
@@ -126,6 +129,8 @@ The practice and free-trial batches shuffle both the question order and each que
 | `/quiz/attempt/:attemptId/answer` | POST | auth | Submit answer. Fill-in answers match ignoring case, spaces and `CO₂` = `CO2`; multiple choice is exact |
 | `/quiz/attempt/:attemptId/submit` | POST | auth | Submit attempt |
 | `/quiz/attempt/:attemptId/result` | GET | auth | Attempt result, with `attempt.canRetry` |
+| `/quiz/attempt/:attemptId` | GET | auth | An in-progress attempt, without correct answers |
+| `/quiz/:quizId/in-progress` | GET | auth | The student's in-progress attempt for a quiz |
 
 **Homework (teacher, the quiz's own teacher only; SuperAdmin is not exempt from the owner check):**
 
@@ -289,7 +294,7 @@ Paper content is JSON in the module's `data/` folder, exported by an offline too
 **One spelling for an academic year.** Fee structures, invoices, exam plans, timetable versions and TCs take the year in any common form (`2026-27`, `2026–27`, `2026/27`, `2026 - 2027`, `2026-2027`) and store `2026-27`; the `?academicYear=` list filters accept the same forms. Anything that is not two consecutive years is refused with "academicYear must be two consecutive years, like 2026-27". The helper is `src/shared/utils/academicYear.js`.
 
 ### Sections (`src/modules/school/`, mounted at `/sections`)
-`POST /`, `POST /bulk`, `GET /school/:schoolId`, `GET /:sectionId`, `PUT/DELETE /:sectionId`. For a principal, new sections always go into their own school, and another school's section is a 404 on `PUT`/`DELETE`. `PUT` also takes `medium` (from the UDISE+ list, or `null` for the school's own) and `classTeacherId` (a teacher or principal of the section's school, or `null`; otherwise `400 NOT_A_SCHOOL_TEACHER`).
+`POST /`, `POST /bulk`, `GET /school/:schoolId`, `GET /school/:schoolId/class/:classId`, `GET /:sectionId`, `PUT/DELETE /:sectionId`. For a principal, new sections always go into their own school, and another school's section is a 404 on `PUT`/`DELETE`. `PUT` also takes `medium` (from the UDISE+ list, or `null` for the school's own) and `classTeacherId` (a teacher or principal of the section's school, or `null`; otherwise `400 NOT_A_SCHOOL_TEACHER`).
 
 **Who may write a section's attendance and marks** (`sectionTeacher.service.js`, checked after the school scope): the principal and SuperAdmin always; the section's class teacher always. Once a class teacher is set, day attendance is theirs and the principal's alone. Period attendance also admits a teacher timetabled for the section in the live (published) timetable, or the day's assigned substitute. Marks for a subject also admit the teacher the live timetable gives that subject in that section. A section with no class teacher and nothing timetabled stays open to every teacher of the school, so a school that has not set this up is not locked out. A refused write returns `403 NOT_SECTION_TEACHER` with a message naming who can.
 
@@ -332,6 +337,9 @@ All require `auth, isTeacher`. The three generation routes (`POST /`, `POST /con
 - `GET /tasks` — available AI tasks
 - `GET /health` — AI service health
 - `GET /export/:generationId` — download as PDF
+- `POST /stream` — the same generation, streamed
+- `POST /conversations`, `GET /conversations` — create and list chat conversations
+- `GET /conversations/:conversationId/messages`, `POST /conversations/:conversationId/messages`, `DELETE /conversations/:conversationId` — read, add to and delete a conversation
 
 ### School Operations
 
@@ -380,20 +388,18 @@ Models: `AttendanceDay`, `AttendancePeriod`, `StaffAttendance`, `AbsenteeEvent`,
 |----------|--------|-----|-------------|
 | `/roster` | GET | staff | Students in a section for the register |
 | `/days/mark` | POST | staff | Mark a section's day register (`DRAFT`, `SUBMITTED`, `LOCKED`) |
-| `/absentee-alerts` | GET | staff | The day's parent messages with channel, held and corrected fields, and a summary |
-| `/absentee-alerts/:id/sent` | POST | staff | Mark a message sent by WhatsApp |
 | `/absentee-alerts/held` | POST | staff | `{ schoolId, sectionId, date?, action: release or discard }` |
 | `/days` | GET | staff | One day's register |
 | `/school-day` | GET | staff | Every section's register for a day, optional status filter |
 | `/periods/mark` | POST | staff | Period register (only when period tracking is on) |
 | `/monthly`, `/absentees` | GET | staff | Monthly percentages; absentees for a day |
-| `/absentee-alerts` | GET | staff | `?schoolId=&date=` → `{ date, pending, alerts }`: the day's parent messages, each with the child's name, section, `kind` (`ABSENT` or `HALFDAY`), `status`, `sentAt`, the parent's 10-digit mobile (or `null`), and the texts `messageHi` (Devanagari) and `messageEn` |
+| `/absentee-alerts` | GET | staff | `?schoolId=&date=` → `{ date, pending, summary, alerts }`: the day's parent messages, each with the child's name, section, `kind` (`ABSENT` or `HALFDAY`), `status`, `sentAt`, channel, held and corrected fields, the parent's 10-digit mobile (or `null`), and the texts `messageHi` (Devanagari) and `messageEn` |
 | `/absentee-alerts/:id/sent` | POST | staff | PENDING to SENT (a repeat is harmless); another school's id is `404 ALERT_NOT_FOUND` |
 | `/audit/bulk-present` | GET | principal | Flags sections whose registers are almost always all-present (a sign of bulk marking) |
 | `/staff/mark`, `/staff/day`, `/staff/:id/regularize` | POST, GET, POST | principal (write), staff (read) | Staff attendance; `PRESENT`, `ABSENT`, `HALFDAY`, `LEAVE`, `HOLIDAY`, with `CL`, `SL`, `EL`, `LWP` leave types |
 | `/settings` | GET, PUT | read: staff, write: principal | Period tracking, working weekdays, holidays |
 
-A teacher can submit a register up to 2 days back; older ones need the principal. Once locked, only the principal can edit, with a reason of at least 5 characters. Marking a child absent or half day in the day register queues one `AbsenteeEvent` (`PENDING`) with a Hindi message in Devanagari and an English one, both naming the child. There is no server-side sender and no paid messaging: the office reads the list from `/absentee-alerts`, sends each message from its own phone through a `wa.me` link built from the parent's number, and marks it sent. Only the day register queues these. Writing a register follows the section-teacher rule above (`403 NOT_SECTION_TEACHER`).
+A teacher can submit a register up to 2 days back; older ones need the principal. Once locked, only the principal can edit, with a reason of at least 5 characters. Marking a child absent or half day in the day register queues one `AbsenteeEvent` (`PENDING`) with a Hindi message in Devanagari and an English one, both naming the child. About 15 minutes later a job that runs every 5 minutes sends the alert in the app (bell and phone push) to every parent account linked to the child, never between 9:30 pm and 7 am IST. A child with no parent in the app stays `PENDING`: the office reads the list from `/absentee-alerts`, sends each message from its own phone through a `wa.me` link built from the parent's number, and marks it sent (there is no paid messaging). Correcting the register to present or leave cancels an unsent alert, or sends parents a correction if it already went out in the app. If more than half a section is marked away (at least 4 students), the alerts are held until a teacher or the principal releases or discards them. Only the day register queues these. Writing a register follows the section-teacher rule above (`403 NOT_SECTION_TEACHER`).
 
 #### Timetable (`src/modules/timetable/`, mounted at `/timetable`)
 Models: `TimetableVersion`, `TimetableSlot`, `Substitution`.
@@ -436,7 +442,7 @@ Models: `ExamPlan`, `MarkSheet`, `ReportCard`.
 Report cards are immutable snapshots. Weighted % and grade are computed on publish, and no class ranks are published.
 
 #### Onboarding: Import, Student Records, Transfer Certificates, Logins
-Models: `TcCertificate`, `TcCounter`, `StudentRecordAudit`, `PromotionRun`, `StudentYear`. The routes mount at `/school/import-students`, `/school/students/:studentId/record`, `/tc/*`, `/parent-logins` and `/student-logins`.
+Models: `TcCertificate`, `TcCounter`, `StudentRecordAudit`, `PromotionRun`, `StudentYear`. The routes mount at `/school/import-students`, `/school/students/*`, `/tc/*`, `/parent-logins`, `/student-logins` and `/promotion/*`.
 
 | Endpoint | Method | Who | Description |
 |----------|--------|-----|-------------|
@@ -537,7 +543,7 @@ Email campaign management (Brevo or SendGrid; sends are batched 300 ms apart to 
 
 A failed campaign records its most common failure reason.
 
-The `unsubscribe` list is honoured by every campaign and transactional send.
+Every campaign excludes users who have unsubscribed; transactional mail (OTP, password reset and similar) is still sent.
 
 ### Misc
 | Module | Endpoints |
@@ -547,5 +553,10 @@ The `unsubscribe` list is honoured by every campaign and transactional send.
 | Goals | `GET /`, `PUT /` |
 | Stats | `GET /public` |
 | Student | `POST /create`, `GET /get-all` |
+| Admin metrics (SuperAdmin, `/admin/metrics`) | `GET /overview`, `/users`, `/new-users`, `/users/:id/detail`, `/content`, `/question-jobs`, `/engagement`, `/feedback-insights`; `PATCH /users/:id/approval`; `POST /question-jobs/retry-failed`, `/question-jobs/:id/retry` |
+| AI System (SuperAdmin, `/admin/system/llm`) | `GET /status`, `/models`; `POST /test`, `/active`, `/reset`, `/features/:feature`, `/features/:feature/reset` |
+| Inline feedback (`/inline-feedback`) | `POST /` (reaction), `GET /sentiment/:feature` (teacher or principal), `GET /sentiment` (SuperAdmin) |
+| Behavioral prompt (`/behavioral-prompt`) | `GET /check`, `POST /dismiss`, `GET /trend/:userId` |
+| Suggestions (`/suggestions`) | `POST /`, `GET /`, `GET /mine`, `GET /recently-shipped`, `GET /user-impact`, `POST /:id/upvote`; `PUT /:id/respond`, `/:id/hide`, `/:id/unhide` (SuperAdmin) |
 
 **Feedback rules.** `PATCH /admin/:id` with `status: resolved` may carry `notify: { message?, link? }` to tell the sender once. `POST /feedback` takes `{ name, email?, feedback, source?, category?, context?, replyNumber?, website? }`. `category` is one of `wrong_question`, `app_problem`, `hard_to_understand`, `idea` (an unknown value is stored as empty). `context` holds short strings only: `path`, `questionId`, `sessionId`, `version`, `device` (a summary such as "Android Chrome 126, 390x844", never a raw user agent or IP) and `error` (a message only, no stack); each is cut to its limit. `replyNumber` (a 10-digit mobile, `+91` and spaces accepted) is stored only when the sender is signed in as a Teacher or Principal; for anyone else it is dropped without an error so an edited client cannot store a child's number, and a malformed number from a teacher or principal is `400 INVALID_PHONE`. The limit is 10 an hour per signed-in user and 5 an hour per IP for guests (optional auth runs before the limiter so it knows who is asking). The Google Sheet mirror gets the type in front of the text. The admin inbox filters on `status`, `source` and `category`; `DELETE /admin/:id` removes a message permanently (`400` for a bad id, `404` when not found).

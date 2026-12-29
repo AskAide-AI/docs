@@ -7,7 +7,7 @@ sidebar_position: 120
 # Pages and Routes
 
 > Complete reference of all pages and routing in the AskAideAI frontend.
-> Last Updated: December 6, 2026
+> Last Updated: December 29, 2026
 
 ---
 
@@ -90,12 +90,12 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Component:** `src/components/pages/LandingPage.jsx`
 **Description:** Marketing landing page with product overview, features, and CTAs
 **Authentication:** Public
-**API Calls:** None
+**API Calls:** GET `/stats/public` (live counters)
 **Features:**
-- Hero section with animated elements
-- Feature showcase
-- Statistics/social proof
-- Testimonials
+- Hero with a tappable sample question
+- Feature showcase and launch video
+- Live student and answer counts
+- FAQ
 - Call-to-action buttons
 
 ---
@@ -106,11 +106,11 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Authentication:** Public
 **API Calls:**
 - POST `/question-paper/public/generate`
+- POST `/question-paper/public/availability`, POST `/question-paper/public/swap`
 **Features:**
 - Form to generate custom paper
-- Capture lead information (WhatsApp/Email)
-- Provide instant PDF download
-- Reuses logic from study APIs
+- Capture lead information (name, school, WhatsApp/Email)
+- Swap, edit or add questions, then download as PDF or Word, with a separate answer key
 
 ---
 
@@ -188,8 +188,8 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - POST `/authenticate/reset-password`
 **Features:**
 - New password input
-- Confirm password input
-- Password strength indicator
+- Confirm password input, with a match check
+- Show/hide password
 
 ---
 
@@ -236,6 +236,7 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - PATCH `/sessions/:id/end`
 - POST `/user-answers/batch` (one answer per call, sent the moment it is given)
 - POST `/challenges` (Challenge a friend, from the result card)
+- GET `/session-feedback/nps/check/:userId` (the recommendation survey)
 **Features:**
 - Study configuration panel
 - Question display
@@ -261,12 +262,16 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Description:** Student dashboard with overview and quick actions
 **Authentication:** Protected (ProtectedRoute)
 **API Calls:**
-- GET `/study/configuration` - Get classes/subjects
+- GET `/progress/user/:userId` - Dashboard stats
+- GET `/sessions/user/:userId` - Session list
+- GET `/study/configuration` - Classes/subjects (board countdown card)
 - GET `/sessions/last-incomplete/:userId` - Resume last session
 - GET `/streaks/:userId` - Streak data
 - GET `/daily-challenge/:userId` - Daily challenge
 - GET `/badges/:userId` - Badge data
-- GET `/session-feedback/nps/check/:userId` - NPS prompt
+- GET `/goals` - Daily goal
+- GET `/leaderboard` - Weekly leaderboard
+- GET `/topic-progress/mastery-summary` - Mastery overview
 **Features:**
 - Welcome message
 - Notification bell beside the greeting on phones (app pages have no top bar there)
@@ -277,7 +282,7 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - Board exam countdown card for Class 10 and 12 students (days to the board paper, with today's chapter questions one tap away)
 - Today's and Weekly Activity read the real session stats; the lifetime numbers are labelled **All time**
 - Labelled **Help** button: send feedback or report a problem, or take the tour again (the tour runs once per user)
-- Weekly class leaderboard (resets every Monday)
+- Weekly leaderboard (top 10, resets every Monday)
 - Quick action buttons
 - Progress summary
 
@@ -292,10 +297,9 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 - PUT `/profile/name` (`NameEditor`)
 - POST `/profile/email/request-change`, POST `/profile/email/confirm-change` (`EmailChanger`)
 **Features:**
-- Profile picture
 - Name with an inline **Edit** (2–100 characters)
 - Email with a **Change** flow: enter the new address, get a 6-digit code there, enter it to switch. The email only changes once the code is confirmed. Server errors (tries left, expired code, address taken) are shown as sent, with a 60-second resend countdown.
-- Password change option
+- Streak, study stats, badges and referral card
 
 ---
 
@@ -304,9 +308,10 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Description:** Application settings and preferences
 **Authentication:** Protected (ProtectedRoute)
 **Features:**
-- Notification preferences
-- Theme settings (planned)
-- Account settings
+- Account summary with a link to the profile
+- Theme: Light, Dark or Notebook
+- Sound effects on/off
+- Sign out
 
 ---
 
@@ -463,10 +468,10 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Description:** View generated paper and download PDF
 **Authentication:** Protected (RoleProtectedRoute)
 **Allowed Roles:** SuperAdmin, Teacher
-**API Calls:** GET `/:paperId/preview`
+**API Calls:** GET `/question-paper/:paperId/preview`, PUT `/question-paper/:paperId` (autosave)
 **Features:**
-- View generated paper details
-- Download paper to PDF
+- Edit the paper (swap, edit, delete, move or add questions)
+- Download as PDF or Word, with a separate answer key
 
 ---
 
@@ -475,7 +480,7 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Description:** History of generated question papers
 **Authentication:** Protected (RoleProtectedRoute)
 **Allowed Roles:** SuperAdmin, Teacher
-**API Calls:** GET `/question-paper/history`
+**API Calls:** GET `/question-paper/history`, DELETE `/question-paper/:paperId`, GET `/question-paper/:paperId/pdf`
 **Features:**
 - List all generated papers
 - Delete previously generated papers
@@ -490,12 +495,16 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **API Calls:** Multiple admin APIs
 **Features:**
 - Tabbed interface for admin modules
+- Overview (platform metrics and users)
 - School Management
 - Teacher Management
+- Principal Management
 - Student Management
 - Section Management
 - Link Management
 - Chapter Upload
+- Chapter Management (generate questions, delete)
+- Campaigns (email campaigns)
 - Relation View
 - Chapter-Topic View
 - Announcements — send a short message into the notification bell of the chosen roles or school, with a live audience count, a bell preview, a send history with read counts and a withdraw button (`/announcements`)
@@ -559,8 +568,7 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **API Calls:** `GET /quiz/student/history`
 **Features:**
 - Attempt list with dates
-- Score trend visualization
-- Filter by subject
+- Search by quiz title, with paging
 
 ---
 
@@ -643,7 +651,7 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Authentication:** Public
 **Features:**
 - Blog post cards
-- Category filters
+- Category labels
 - SEO meta tags
 
 ---
@@ -654,7 +662,6 @@ Signed-in pages set their own browser tab title, `<Page> | AskAide` (for example
 **Authentication:** Public
 **Features:**
 - Full article rendering
-- Related posts
 - Breadcrumb navigation
 - SEO schema (ArticleSchema)
 

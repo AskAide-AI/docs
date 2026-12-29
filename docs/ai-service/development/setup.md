@@ -15,7 +15,7 @@ A Retrieval-Augmented Generation (RAG) system with FastAPI, Qdrant, and advanced
 ## Quick Start
 
 ```bash
-# Start Qdrant
+# Start Qdrant (set QDRANT_HOST=http://localhost; without a scheme, https is assumed)
 docker run -p 6333:6333 qdrant/qdrant
 
 # Start server
@@ -34,6 +34,9 @@ Then visit http://localhost:8000/docs for the API documentation.
 - Multi-format document support
 
 ### Advanced AI (services/ai/)
+
+These modules are not used by the running service and do not run as-is (they call an LLM `generate()` method the current providers do not have).
+
 | Feature | Purpose |
 |---------|---------|
 | **Query Expansion** | Better search with synonyms, concepts |
@@ -51,10 +54,17 @@ Then visit http://localhost:8000/docs for the API documentation.
 ```python
 import httpx
 
-response = httpx.post("http://localhost:8000/v1/query", json={
-    "query": "What is photosynthesis?",
-    "limit": 5
-})
+response = httpx.post(
+    "http://localhost:8000/v1/query",
+    headers={"x-api-key": "<AI_SERVICE_API_KEY>"},  # if the key is set
+    json={
+        "query": "What is photosynthesis?",
+        "class_id": "<24-hex class id>",
+        "subject_id": "<24-hex subject id>",
+        "chapter_ids": ["<chapter id>"],
+        "stream": False,
+    },
+)
 print(response.json())
 ```
 
@@ -86,7 +96,7 @@ quiz = orchestrator.generate_practice(
 )
 ```
 
-> **Note:** The AIOrchestrator and all `services/ai/` modules are implemented in Python code but **not yet exposed as HTTP API endpoints**. These features are available via Python imports only — the [AI features quick reference](../features/ai-features-quickref.md) catalogs what exists and how to call it.
+> **Note:** The AIOrchestrator and all `services/ai/` modules are present in the code but **not exposed as HTTP API endpoints** and not runnable as-is — the [AI features quick reference](../features/ai-features-quickref.md) catalogs what exists and the intended calls.
 
 ---
 
@@ -94,7 +104,7 @@ quiz = orchestrator.generate_practice(
 
 ### Core RAG
 - `POST /v1/upload-document` - Upload document (PDF, DOCX, TXT)
-- `POST /v1/upload-status/{task_id}` - Poll document ingestion status
+- `GET /v1/upload-status/{task_id}` - Poll document ingestion status
 - `POST /v1/query` - Search documents with RAG
 - `POST /v1/search-document` - Check if document exists in vector store
 - `POST /v1/generate-questions` - Generate AI-powered questions from chapter content
@@ -107,7 +117,7 @@ quiz = orchestrator.generate_practice(
 - `POST /v1/ai-agent/stream` - Streaming AI agent response (SSE)
 - `GET /v1/ai-agent/classes` - List classes for agent context
 - `GET /v1/ai-agent/chapters` - List chapters for agent context
-- `GET /v1/ai-agent/tasks` - List pending agent tasks
+- `GET /v1/ai-agent/tasks` - List the task types the agent supports
 - `GET /v1/ai-agent/health` - Agent subsystem health
 - `POST /v1/ai-agent/modify` - Modify agent generation parameters
 - `GET /v1/ai-agent/history` - Get agent generation history
@@ -116,9 +126,9 @@ quiz = orchestrator.generate_practice(
 ### Conversations
 - `POST /v1/conversations` - Create a new conversation
 - `GET /v1/conversations` - List conversations
-- `GET /conversations/{conversation_id}/messages` - Get conversation messages
+- `GET /v1/conversations/{conversation_id}/messages` - Get conversation messages
 - `POST /v1/conversations/{conversation_id}/messages` - Add message to conversation
-- `DELETE /conversations/{conversation_id}` - Delete a conversation
+- `DELETE /v1/conversations/{conversation_id}` - Delete a conversation
 
 ### AI Insights
 - `GET /v1/ai-insights/subject` - Subject-level learning insights
@@ -126,10 +136,10 @@ quiz = orchestrator.generate_practice(
 - `GET /v1/ai-insights/teacher/class` - Teacher class insights
 
 ### Monitoring
-- `GET /health` - Health check with details
+- `GET /health` - Health summary
 - `GET /health/live` - Kubernetes liveness probe
 - `GET /health/ready` - Kubernetes readiness probe
-- `GET /metrics` - Prometheus metrics
+- `GET /metrics` - In-process metrics (JSON)
 
 ---
 
@@ -161,7 +171,8 @@ print(f"Time needed: {path.total_duration_minutes} min")
 
 ### Example: Adaptive Practice
 ```python
-from services.ai import AdaptiveQuestionGenerator, DifficultyLevel
+from services.ai import AdaptiveQuestionGenerator
+from services.ai.adaptive_questions import DifficultyLevel
 
 gen = AdaptiveQuestionGenerator()
 
@@ -205,17 +216,23 @@ for q in discussion.questions:
 
 ## Configuration
 
-Set these environment variables (optional - defaults work out of box):
+Set these environment variables (in `.env`). MongoDB, the topic collection and an LLM key are needed; most others have defaults:
 
 ```bash
+# MongoDB
+MONGO_URI=mongodb://localhost:27017
+MONGO_DB_NAME=...
+MONGO_TOPIC_COLLECTION=chaptertopics
+
 # Qdrant
-QDRANT_HOST=localhost
+QDRANT_HOST=http://localhost
 QDRANT_PORT=6333
 QDRANT_VECTOR_SIZE=384
 
 # LLM Provider
 LLM_PROVIDER=openrouter  # default only (or: openai, gemini, anthropic); a SuperAdmin can switch the live model from /admin → AI System
 OPENROUTER_API_KEY=sk_...  # a provider is only selectable if its key is set
+OPENROUTER_URL=https://openrouter.ai/api/v1/chat/completions  # no default
 LLM_TEST_TIMEOUT=90      # cap (s) for admin model test / activate checks
 # LLM_SETTINGS_SCOPE=... # optional; scope of the saved LLM choice (default: per deployment / local-<ENVIRONMENT>)
 
@@ -226,7 +243,7 @@ OLLAMA_BASE_URL=http://localhost:11434
 # Processing
 QDRANT_CHUNK_SIZE=512
 QDRANT_CHUNK_OVERLAP=50
-BATCH_SIZE=16            # Qdrant upsert batch size
+BATCH_SIZE=16            # ingestion embed + upsert batch size
 
 # Question Generation — Context Rotation
 QG_CANDIDATE_POOL=200    # Chapter chunks to consider per generation

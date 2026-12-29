@@ -30,7 +30,7 @@ A comprehensive guide to understanding the **AskAide AI Frontend** -- its tech s
 | **Language** | JavaScript (JSX) + TypeScript (installed) | Component code and type definitions |
 | **Styling** | Tailwind CSS 3 | Utility-first CSS framework |
 | **PostCSS** | PostCSS + Autoprefixer | Process and prefix CSS |
-| **State Mgmt** | Redux Toolkit | Global state management (auth, profile, session) |
+| **State Mgmt** | Redux Toolkit | Global state management (auth, profile, session, AI agent) |
 | **Routing** | React Router DOM v7 | Client-side navigation |
 | **HTTP Client** | Axios | API requests with interceptors |
 | **Forms** | React Hook Form | Form handling and validation with `register` rules |
@@ -51,7 +51,7 @@ The frontend is an SPA: once loaded in the browser, it handles navigation intern
 The UI is broken into reusable pieces (components) -- e.g., `Button`, `Navbar`, `Dashboard`. Components are composed together to build pages. This makes the code modular, reusable, and easier to maintain.
 
 ### State Management
-- **Global state (Redux Toolkit)**: Shared app data like `auth` (logged-in user), `profile` (user info), and `session` (study session state).
+- **Global state (Redux Toolkit)**: Shared app data like `auth` (logged-in user), `profile` (user info), `session` (study session state) and `aiAgent` (teacher assistant chat).
 - **Local state (useState/useReducer)**: UI-only state inside a single component (e.g., form input, modal open/close).
 - **Context (React Context)**: The app uses contexts for `Theme` and `Sound` to avoid prop-drilling these values everywhere.
 
@@ -72,11 +72,11 @@ frontend/
 │   ├── components/       # UI components organized by feature (admin, auth, dashboard, study, ...)
 │   ├── contexts/         # React Context providers (Theme, Sound)
 │   ├── hooks/            # Custom React hooks (useIsMobile, useAppTour, etc.)
-│   ├── store/            # Redux Toolkit slices (authSlice, sessionSlice, profileSlice)
+│   ├── store/            # Redux Toolkit slices (authSlice, sessionSlice, profileSlice, aiAgentSlice)
 │   ├── utils/            # Utility functions (analytics, date formatting)
 │   └── App.jsx           # Main router and layout configuration
 ├── public/               # Static assets (icons, manifest, favicon)
-├── scripts/              # Sitemap generation script
+├── scripts/              # Build and content scripts (sitemap, chapter content)
 ├── tailwind.config.js    # Tailwind CSS configuration
 ├── vite.config.ts        # Vite configuration
 └── index.html            # Entry HTML template
@@ -86,7 +86,7 @@ frontend/
 - `src/main.jsx` -- Entry point: sets up React, Redux, routing, and providers.
 - `src/App.jsx` -- Defines all routes and the overall layout (navbar, sidebar, bottom nav).
 - `src/api/` -- All backend communication happens here. `axios.js` sets up the base URL and interceptors.
-- `src/store/slices/` -- Each slice manages a domain of state (auth, profile, session).
+- `src/store/slices/` -- Each slice manages a domain of state (auth, profile, session, aiAgent).
 
 ---
 
@@ -115,7 +115,7 @@ Utility-first CSS framework. You style elements by composing class names like `b
 **What to learn:**
 - Utility classes and the JIT (Just-In-Time) engine
 - Custom configuration in `tailwind.config.js` (custom colors, fonts, animations)
-- Dark mode with `class` strategy
+- Themes via `data-theme` and CSS variables (no `dark:` variant)
 - Responsive design with breakpoints (`md:`, `lg:`)
 
 ### React Router DOM
@@ -151,8 +151,6 @@ Makes form handling efficient and robust.
 - Validation rules passed to `register` (`required`, `minLength`, `pattern`, `validate`), e.g. the signup password rule
 - Error display from `formState.errors`
 
-(`zod` is in `package.json` but no form uses it.)
-
 ---
 
 ## Design System
@@ -160,17 +158,17 @@ Makes form handling efficient and robust.
 ### Aesthetic
 The app uses a "Modern Scholarly Warm" aesthetic. This means:
 - Warm, approachable color palette
-- Typography with serif headings (Fraunces) and sans-serif body (Inter)
+- Typography with serif headings (Fraunces) and sans-serif body (Inter Tight)
 - Generous whitespace and clean card-based layouts
 
 ### Tailwind Extensions
 The project customizes Tailwind in `tailwind.config.js`:
 - **Custom fonts**: Serif headings, sans-serif body, monospace for code
-- **Custom colors**: Uses CSS variables that change between light/dark modes
+- **Custom colors**: Uses CSS variables that each theme (light, dark, notebook) redefines; the default Tailwind palette is removed
 - **Shadows & animations**: Custom card shadows (e.g., `shadow-card`) and animation keyframes (e.g., `shimmer-slide`)
 
-### Dark Mode
-Implemented by toggling a `dark` class on a parent element. Tailwind then applies `dark:` prefixed utility classes. Colors are managed through CSS variables that swap values based on the mode.
+### Themes
+Light, Dark and Notebook themes are applied with a `data-theme` attribute on `<html>`. Each theme file in `src/styles/themes/` sets the same CSS variables. Tailwind's `dark:` variant is not used.
 
 ### Mobile-First & Accessibility
 - **Responsive**: Layouts are designed mobile-first (minimum 360px viewport) and then enhanced for larger screens with `md:` / `lg:` breakpoints.
@@ -192,7 +190,6 @@ Implemented by toggling a `dark` class on a parent element. Tailwind then applie
 | **Axios** | [Axios Docs](https://axios-http.com/docs/intro) -- HTTP client |
 | **Redux Toolkit** | [Redux Toolkit Docs](https://redux-toolkit.js.org/) -- State management |
 | **React Hook Form** | [RHF Docs](https://www.react-hook-form.com/get-started/) -- Forms |
-| **Zod** | [Zod Docs](https://zod.dev/) -- Schema validation |
 | **Recharts** | [Recharts Docs](https://recharts.org/en-US/) -- Charting library |
 | **Lucide Icons** | [Lucide Icons](https://lucide.dev/) -- Icon library |
 | **Microsoft Clarity** | [Clarity Docs](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup) -- Analytics & heatmaps |

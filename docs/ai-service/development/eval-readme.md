@@ -19,7 +19,7 @@ service**, and their heavy dependencies stay out of `requirements.txt` so the
 
 ## 1. Quality eval (RAGAS)
 
-Runs each test question through the *same* pipeline `/query` uses
+Runs each test question through the *same* pipeline `/v1/query` uses
 (`RAGSystem.search` → `QueryService.query`), capturing the retrieved contexts
 (which the HTTP endpoint doesn't return) and the generated answer, then scores
 with RAGAS.
@@ -37,7 +37,7 @@ python -m eval.ragas_eval --dataset eval/dataset.example.jsonl --out eval/result
 ```
 
 Replace the `REPLACE_*` ids with **real ids from your Qdrant payloads** — the
-same ones Backend sends to `/query`. If the filters don't match an ingested
+same ones you would send to `/v1/query`. If the filters don't match an ingested
 chapter, retrieval returns nothing and scores collapse to ~0 (that's a signal
 your ids are wrong, not that the pipeline is bad).
 
@@ -86,14 +86,16 @@ Then, in another shell:
 
 ```bash
 # core RAG path: 100 requests, 10 concurrent
-python -m eval.benchmark --endpoint /query --payloads eval/payloads.example.json -n 100 -c 10
+python -m eval.benchmark --endpoint /v1/query --payloads eval/payloads.example.json -n 100 -c 10
 
 # streaming endpoint: measure time-to-first-token
 python -m eval.benchmark --endpoint /v1/ai-agent/stream --payloads eval/agent_payloads.json --stream -n 50 -c 5
 
 # save raw numbers for CI trend tracking
-python -m eval.benchmark --endpoint /query --payloads eval/payloads.example.json -n 100 -c 10 --out eval/bench.json
+python -m eval.benchmark --endpoint /v1/query --payloads eval/payloads.example.json -n 100 -c 10 --out eval/bench.json
 ```
+
+The benchmark sends no `x-api-key` header, so point it at a local server started without `AI_SERVICE_API_KEY`.
 
 The payload file is a JSON array of request bodies (cycled round-robin). Edit
 `payloads.example.json` with real ids before running, or point `--payloads` at
@@ -102,7 +104,7 @@ your own file.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--url` | `http://localhost:8000` | Base URL |
-| `--endpoint` | `/query` | Path to hit |
+| `--endpoint` | `/query` | Path to hit. The default predates the `/v1` prefix, so pass `/v1/query` |
 | `-n / --requests` | `100` | Total requests |
 | `-c / --concurrency` | `10` | Max in flight |
 | `--stream` | off | SSE mode: report TTFT instead of full latency |

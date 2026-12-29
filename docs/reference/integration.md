@@ -88,7 +88,7 @@ This document covers how the three services (Frontend, Backend, AI Service) inte
 
 | # | Backend File | AI Endpoint | Method | Purpose | Timeout |
 |---|---|---|---|---|---|
-| 1 | `src/modules/content/services/content.service.js` | `POST /v1/upload-document` | POST (FormData) | Chapter PDF ingestion | 30s |
+| 1 | `src/modules/content/services/content.service.js` | `POST /v1/upload-document` | POST (FormData) | Chapter PDF ingestion | 120s |
 | 2 | `src/modules/content/services/content.service.js` | `POST /v1/delete-document` | POST (JSON) | Chapter deletion | 30s |
 | 3 | `src/modules/content/services/content.service.js` | `POST /v1/search-document` | POST (JSON) | RAG status check | 30s |
 | 4 | `src/modules/questions/services/questions.service.js` | `POST /v1/generate-questions` | POST (JSON) | AI question generation | 240s |
@@ -112,52 +112,38 @@ This document covers how the three services (Frontend, Backend, AI Service) inte
 Frontend (ChapterUpload.jsx)
   │
   ├─ 1. POST /api/v1/chapters/create-with-pdf
-  │     Body: multipart FormData (file, chapter, class, subject)
+  │     Body: multipart FormData (pdf, chapter_name, subject_id, class_id, chapter_id)
   │
   ▼
 Backend (content.service.js)
   │
-  ├─ 2. Create Chapter doc in MongoDB
-  ├─ 3. Upload PDF to Cloudinary
-  ├─ 4. Call AI Service
+  ├─ 2. Find or create the Chapter doc in MongoDB (the PDF itself is not stored)
+  ├─ 3. Call AI Service
   │     POST {AI_ENDPOINT}/v1/upload-document
   │     Body: multipart FormData
   │       - file: Blob (PDF)
-  │       - chapter_id: string
-  │       - chapter_name: string
-  │       - class_id: string
-  │       - class_name: string
-  │       - subject_id: string
-  │       - subject_name: string
+  │       - chapter_id, chapter_name, class_id, class_name, subject_id, subject_name
   │
   │     Response: 202 Accepted
-  │       {
-  │         "task_id": "abc-123",
-  │         "status": "processing",
-  │         "topic_keys": [
-  │           { "name": "Topic A", "is_exist": false },
-  │           { "name": "Topic B", "is_exist": true, "id": "existing_id" }
-  │         ]
-  │       }
+  │       { "task_id": "abc123", "status": "queued" }
   │
-  ├─ 5. Process topic_keys → upsert topics in MongoDB
-  ├─ 6. Return to Frontend with success + aiStatusMessage
+  ├─ 4. On a 2xx: set Chapter.ragIndexed = true and start question pre-warming
+  ├─ 5. Return to Frontend with success + aiStatusMessage
   │
   ▼
-AI Service (upload_service.py)
+AI Service (upload_service.py → rag.py), in the background
   │
-  ├─ 7. Parse PDF (PyMuPDF / pdfplumber)
-  ├─ 8. Chunk text (utils/chunker.py)
-  ├─ 9. Generate embeddings (utils/embedding.py — fallback chain)
-  ├─ 10. Store vectors in Qdrant
-  ├─ 11. Store metadata in MongoDB
+  ├─ 6. Extract and clean the PDF text (10 MB upload limit)
+  ├─ 7. Summarise; reuse the subject's topics or extract new ones
+  ├─ 8. Chunk (utils/chunker.py) and embed (utils/embedding.py — fallback chain)
+  ├─ 9. Store vectors in Qdrant
   │
-  └─ (Async) Client can poll /v1/upload-status/{task_id} for completion
+  └─ Clients can poll /v1/upload-status/{task_id} for completion (the Backend does not)
 ```
 
 **Backend request format:**
 ```javascript
-// content.service.js lines 360-368
+// content.service.js, _processChapterWithAI()
 const formData = new FormData();
 const blob = new Blob([file.buffer], { type: file.mimetype });
 formData.append('file', blob, file.originalname);
@@ -168,15 +154,15 @@ formData.append('class_name', classDoc.name);
 formData.append('subject_id', subjectDoc._id.toString());
 formData.append('subject_name', subjectDoc.name);
 
-const response = await fetch(`${process.env.AI_ENDPOINT}/v1/upload-document`, {
+const response = await fetchWithTimeout(`${process.env.AI_ENDPOINT}/v1/upload-document`, {
   method: 'POST',
+  headers: correlationHeaders(), // x-correlation-id and x-api-key
   body: formData
-});
+}, 120000);
 ```
 
 **AI response handling:**
-- If `aiResponseData.is_reuploaded` → skip topic processing
-- If `aiResponseData.topic_keys` exists → upsert each topic into MongoDB via `_processTopicsFromAI()`
+- The Backend still looks for `is_reuploaded` and `topic_keys` in the reply, but the `202` carries only `task_id` and `status`, so this upload path creates no topics (see [HLD, section 12](./hld.md))
 - AI call failure is **non-blocking** — the chapter is still created, just flagged with `aiStatusMessage`
 
 ---
@@ -186,7 +172,7 @@ const response = await fetch(`${process.env.AI_ENDPOINT}/v1/upload-document`, {
 ```
 Frontend
   │
-  ├─ DELETE /api/v1/chapters/:classId/:subjectId
+  ├─ DELETE /api/v1/chapters     Body: { classId, subjectId, chapterIds }
   │
   ▼
 Backend (content.service.js)
@@ -216,7 +202,7 @@ Backend (content.service.js)
 ```
 Frontend
   │
-  ├─ POST /api/v1/chapters/rag-status
+  ├─ POST /api/v1/chapters/check-rag-status     Body: { classId, subjectId, chapterIds }
   │
   ▼
 Backend (content.service.js)
@@ -231,13 +217,9 @@ Backend (content.service.js)
   │       }
   │
   │     Response (per chapter):
-  │       {
-  │         "chapter_id": "string",
-  │         "rag_ready": true/false,
-  │         "document_count": number
-  │       }
+  │       { "found": true/false, "metadata": { ... }, "data": { ... } }
   │
-  └─ Aggregate and return results
+  └─ Return { classId, subjectId, results: [{ chapterId, found, status }] }
 ```
 
 ---
@@ -247,45 +229,50 @@ Backend (content.service.js)
 ```
 Frontend
   │
-  ├─ POST /api/v1/questions
-  │     Body: { chapterId, type, count, autoGenerate: true }
+  ├─ GET /api/v1/questions/batch/chapter/:chapterId/type/:type/difficulty/:difficulty/session/:sessionId
+  │     (a teacher can also call POST /api/v1/questions/generate/chapter/:chapterId)
   │
   ▼
 Backend (questions.service.js)
   │
-  ├─ 1. Fetch chapter + topics from MongoDB
-  ├─ 2. Build payload:
+  ├─ 1. If the bank is empty or running low, start a background generation run
+  ├─ 2. Build payload from the chapter's topics:
   │     POST {AI_ENDPOINT}/v1/generate-questions
   │     Body (JSON):
   │       {
   │         "class_id": "string",
   │         "subject_id": "string",
   │         "chapter_id": "string",
-  │         "topics": ["topicId1", "topicId2"],
+  │         "topics": ["Topic title", "..."],
   │         "is_distinct": true,
-  │         "n": 30,
-  │         "type": "MCQ" | "SHORT_ANSWER" | "LONG_ANSWER"
+  │         "n": 5,
+  │         "type": "mcq",
+  │         "difficulty": "easy" | "medium" | "hard",
+  │         "max_retries": 1
   │       }
+  │     (a run makes a small first call, then a second for the rest of 30)
   │
   │     Response:
   │       {
   │         "questions": [
   │           {
-  │             "text": "string",
-  │             "type": "MCQ",
+  │             "question_text": "string",
+  │             "answer": "string",
+  │             "difficulty": "string",
+  │             "type": "string",
+  │             "explanation": "string",
+  │             "topic_ids": ["string"],
   │             "options": ["A", "B", "C", "D"],
-  │             "correctAnswer": "string",
-  │             "difficulty": "easy" | "medium" | "hard",
-  │             "topic_id": "string",
-  │             "marks": number
+  │             "correct_option_index": 0
   │           }
-  │         ]
+  │         ],
+  │         "count": 1
   │       }
   │
-  ├─ 3. Save generated questions to MongoDB
-  ├─ 4. Return questions to Frontend
+  ├─ 3. De-duplicate and save the questions to MongoDB
+  ├─ 4. The Frontend polls the batch endpoint until they appear
   │
-  │ Uses AbortController with a 240s (4 min) timeout
+  │ Each AI call uses a 240s (4 min) timeout
 ```
 
 ---
@@ -297,7 +284,7 @@ Frontend (Progress pages)
   │
   ├─ GET /api/v1/topic-progress/ai-insights/chapter/:chapterId     (user from the JWT)
   ├─ GET /api/v1/topic-progress/ai-insights/subject/:subjectId     (user from the JWT)
-  ├─ GET /api/v1/topic-progress/ai-insights/teacher/class?subjectId=...
+  ├─ GET /api/v1/topic-progress/teacher/class-insights?subjectId=...
   │
   ▼
 Backend (topicProgress.controller.js + aiInsights.service.js)
@@ -330,7 +317,8 @@ Backend (topicProgress.controller.js + aiInsights.service.js)
 Frontend (TeacherAIGenerator.jsx)
   │
   ├─ POST /api/v1/ai-assistant
-  │     Body: { prompt, sessionId?, responses?, scope: { classId, subjectId, chapterId } }
+  │     Body: { prompt, sessionId?, responses?, classId?, subjectId?, chapterId? }
+  │     (the UI uses POST /api/v1/ai-assistant/stream for live progress)
   │
   ▼
 Backend (ai-assistant.service.js)
@@ -340,7 +328,7 @@ Backend (ai-assistant.service.js)
   │       {
   │         "teacher_id": "string",
   │         "prompt": "string",
-  │         "responses": [...] | null,
+  │         "responses": { ... } | null,
   │         "session_id": "string" | null,
   │         "class_id": "string" | undefined,
   │         "subject_id": "string" | undefined,
@@ -385,11 +373,11 @@ Backend (ai-assistant.service.js)
 ```javascript
 // Get teacher's accessible classes
 GET {AI_ENDPOINT}/v1/ai-agent/classes?teacher_id=XXX
-Response: { "classes": [{ "id": "...", "name": "..." }] }
+Response: { "success": true, "classes": [ ... ] }
 
 // Get available AI task types
 GET {AI_ENDPOINT}/v1/ai-agent/tasks
-Response: { "tasks": ["quiz", "paper", "notes", "assignment", "worksheet"] }
+Response: { "success": true, "tasks": [{ "id": "quiz", "name": "Quiz", "description": "...", "icon": "..." }] }
 ```
 
 ---
@@ -499,12 +487,12 @@ class AIAssistantError extends AppError {
 }
 
 // Backend: src/modules/questions/services/questions.service.js
-class QuestionsError extends AppError {
+class QuestionsError extends Error {
   constructor(message, statusCode, code) { ... }
 }
 
 // Backend: src/modules/content/services/content.service.js
-class ContentError extends AppError {
+class ContentError extends Error {
   constructor(message, statusCode, code) { ... }
 }
 ```
@@ -517,14 +505,14 @@ class ContentError extends AppError {
 
 | Endpoint | Timeout | Implementation |
 |---|---|---|
-| `/v1/upload-document` | 30s | Default `fetch()` timeout |
-| `/v1/delete-document` | 30s | Default `fetch()` timeout |
-| `/v1/search-document` | 30s | Default `fetch()` timeout |
+| `/v1/upload-document` | 120s | `fetchWithTimeout()` (`AbortController`) |
+| `/v1/delete-document` | 30s | `fetchWithTimeout()` default |
+| `/v1/search-document` | 30s | `fetchWithTimeout()` default |
 | `/v1/generate-questions` | 240s (4 min) | `AbortController` with `setTimeout` |
-| `/v1/ai-insights/*` | 30s | Default `fetch()` timeout |
+| `/v1/ai-insights/*` | 30s | `fetchWithTimeout()` default |
 | `/v1/ai-agent` | 600s (10 min) | `AbortController` with `setTimeout` |
-| `/v1/ai-agent/classes` | 30s | Default `fetch()` timeout |
-| `/v1/ai-agent/tasks` | 30s | Default `fetch()` timeout |
+| `/v1/ai-agent/classes` | 30s | `fetchWithTimeout()` default |
+| `/v1/ai-agent/tasks` | 30s | `fetchWithTimeout()` default |
 | `/v1/admin/llm/status`, `/models` | 20s, 30s | `AbortController` with `setTimeout` |
 | `/v1/admin/llm/test`, `/active`, `/reset` | 100s (test), 110s (activate), 20s (reset) | `AbortController`; test/activate sit above the ai-service's own `LLM_TEST_TIMEOUT` (90s) cap |
 
@@ -682,7 +670,7 @@ export interface NewAIResponse {
    - Add service logic in `services/`
    - Test with `pytest`
 
-4. **Implement Backend integration** (`Backend/`)
+4. **Implement Backend integration** (`backend/`)
    - Create/update module (controller + service)
    - Add route in module's `routes/`
    - Wire into `routes/v1/index.js`
@@ -699,7 +687,7 @@ export interface NewAIResponse {
 6. **Update environment variables** if needed
    - Backend: add to `.env` if new env var introduced
    - AI Service: add to `.env` if new env var introduced
-   - Document in each relevant repo's `AGENTS.md`
+   - Document in each relevant repo's `.env.example` and README
 
 7. **Cross-check**
    - Verify request/response shapes match between Backend and AI Service
@@ -734,17 +722,17 @@ curl http://localhost:8000/v1/ai-agent/health
 
 **Check Backend → AI connectivity:**
 ```bash
-# From Backend directory
+# From the backend directory
 node -e "fetch(process.env.AI_ENDPOINT + '/health').then(r => r.json()).then(console.log).catch(console.error)"
 ```
 
 **Check environment variables:**
 ```bash
 # Backend
-grep AI_ENDPOINT Backend/.env
+grep AI_ENDPOINT backend/.env
 
 # AI Service
-grep -E "LLM_PROVIDER|EMBEDDING_PROVIDERS|QDRANT_URL" ai-service/.env
+grep -E "LLM_PROVIDER|EMBEDDING_PROVIDERS|QDRANT_HOST" ai-service/.env
 ```
 
 ### 10.3 Log Locations
@@ -758,23 +746,27 @@ grep -E "LLM_PROVIDER|EMBEDDING_PROVIDERS|QDRANT_URL" ai-service/.env
 ### 10.4 Testing Integration Endpoints
 
 ```bash
-# Upload a chapter PDF
-curl -X POST http://localhost:4000/api/v1/chapters/create-with-pdf \
-  -F "file=@test.pdf" \
-  -F "chapter={\"name\":\"Test Chapter\",\"classId\":\"...\",\"subjectId\":\"...\"}"
+# TOKEN is an access token from POST /api/v1/authenticate/login
 
-# Generate questions
-curl -X POST http://localhost:4000/api/v1/questions \
-  -H "Content-Type: application/json" \
-  -d '{"chapterId":"...","type":"MCQ","count":10,"autoGenerate":true}'
+# Upload a chapter PDF (SuperAdmin)
+curl -X POST http://localhost:4000/api/v1/chapters/create-with-pdf \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "pdf=@test.pdf" -F "chapter_name=Test Chapter" \
+  -F "class_id=..." -F "subject_id=..."
+
+# Generate questions (teacher)
+curl -X POST http://localhost:4000/api/v1/questions/generate/chapter/CHAPTER_ID \
+  -H "Authorization: Bearer $TOKEN"
 
 # Get chapter insights
-curl http://localhost:4000/api/v1/topic-progress/ai-insights/chapter/USER_ID/CHAPTER_ID
+curl http://localhost:4000/api/v1/topic-progress/ai-insights/chapter/CHAPTER_ID \
+  -H "Authorization: Bearer $TOKEN"
 
 # Teacher AI assistant
 curl -X POST http://localhost:4000/api/v1/ai-assistant \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"prompt":"Generate a quiz on photosynthesis","scope":{"classId":"...","subjectId":"..."}}'
+  -d '{"prompt":"Generate a quiz on photosynthesis","classId":"...","subjectId":"..."}'
 ```
 
 ---
@@ -785,7 +777,7 @@ curl -X POST http://localhost:4000/api/v1/ai-assistant \
 
 ```bash
 curl http://localhost:4000/ping
-# Response: { "status": "ok" }
+# Response: { "message": "Working Fine" }
 ```
 
 ### 11.2 AI Service Health
@@ -801,7 +793,8 @@ curl http://localhost:8000/v1/ai-agent/health
 ```javascript
 // ai-assistant.service.js — checkHealth()
 async checkHealth() {
-  const res = await fetch(`${aiEndpoint}/v1/ai-agent/health`, { timeout: 5000 });
+  const res = await fetchWithTimeout(`${aiEndpoint}/v1/ai-agent/health`,
+    { headers: correlationHeaders() }, 5000);
   return await res.json();
 }
 ```
@@ -860,6 +853,7 @@ VITE_BOARD_SPRINT_ON_SALE=   # true shows the Buy button
 ### AI Service (`.env`)
 
 ```env
+AI_SERVICE_API_KEY=your_shared_ai_key   # same value as the Backend
 LLM_PROVIDER=openrouter          # default only: openrouter | gemini | openai | anthropic; overridable live from /admin → AI System
 LLM_TEST_TIMEOUT=90              # cap (s) for admin model test / activate checks
 # LLM_SETTINGS_SCOPE=...         # optional; scope of the saved LLM choice (default: per deployment)

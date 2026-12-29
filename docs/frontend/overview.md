@@ -22,7 +22,7 @@ sidebar_position: 20
 
 ## Architecture
 
-- **Public routes**: `/`, `/login`, `/signup`, `/try`, `/about`, `/pricing`, `/how-it-works`, `/blog`, `/for-schools`, `/class/...` (SEO pages), `/cbse-previous-year-question-papers/...` (CBSE board papers), `/verify-email/:token`, `/c/:code` (challenge a friend), `/join/:code` (join a teacher's class)
+- **Public routes**: `/`, `/login`, `/signup`, `/try`, `/about`, `/pricing`, `/how-it-works`, `/blog`, `/for-schools`, `/class/...` (SEO pages), `/cbse-previous-year-question-papers/...` (CBSE board papers), `/cbse-sample-papers/...`, `/cbse-syllabus/...`, `/cbse-date-sheet/...`, `/board-sprint` (Board Sprint answer pack), `/verify-email/:token`, `/c/:code` (challenge a friend), `/join/:code` (join a teacher's class)
 - **Protected routes** (JWT required): `/study`, `/dashboard`, `/profile`, `/progress`, `/referral`, `/quizzes`, `/c/:code/results`
 - **Role-protected routes**: `/admin` (SuperAdmin), `/teacher/*`, `/principal/*`, `/parent/*`, `/school-ops/*`, `/question-paper/*`
 
@@ -59,6 +59,7 @@ Unified Axios instance at `src/api/axios.js`:
 11. **Notifications** — In-app bell, panel and toast
 12. **School Ops** — Fees, attendance (with WhatsApp messages to parents), timetable, gradebook, TC, notices, logins, year-end promotion and student import for principals and teachers
 13. **CBSE Previous-Year Papers** — Official Class 10 and 12 papers and marking schemes (2022 to 2026) for search visitors, with a no-login chapter check
+14. **Exam Season** — Sample papers, syllabus and date sheet pages, and **Board Sprint**: step-marked answers to past CBSE Class 10 and 12 papers, some free and the rest paid
 
 ## AI Integration
 

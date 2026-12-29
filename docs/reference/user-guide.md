@@ -119,17 +119,17 @@ AskAide runs a public demo school with made-up but realistic data. You can see e
 
 **Logging In:**
 1. Navigate to the login page
-2. Enter your email and password
-3. Click **Login**
+2. Enter your email, username or mobile number, and your password
+3. Click **Sign in to your account** (or use Google)
 
 Students of a school in Class 6 or above may get a **password slip** from the school office instead. Type the **Login ID** and **Password** exactly as printed (the Login ID can be in any case). If the slip is lost or the password does not work, ask the school office for a new slip: it replaces the old password.
 
 **First-Time Onboarding:**
-1. Select your **class** (6–12)
-2. Choose your **subjects** (e.g., Mathematics, Science, English)
-3. Enter your **school name** (or skip if not applicable)
-4. Set a **daily study goal** (recommended: 30 minutes)
-5. You'll be redirected to your student dashboard
+1. Select your **class** (skipped if your school has already set it)
+2. Pick your **subject**
+3. Start your first session: 5 easy questions, then your score
+
+You can skip the setup and do it later.
 
 **Board papers link:** students in Class 10 or 12 (and students whose class isn't known yet) see **Board papers** in the sidebar and phone Menu. It opens the class's past-paper page, which links the sample papers, syllabus and date sheet. If you don't belong to a school, AskAide works out your class from the chapters you practise.
 
@@ -141,15 +141,15 @@ Study sessions are the core learning experience. You practice MCQ and fill-in-th
 
 #### Starting a Study Session
 
-1. From the sidebar, click **Study Sessions** (or **Start Studying** from the dashboard)
+1. From the sidebar, click **Study** (on phones, the **Study** tab in the bottom bar)
 2. **Step 1 — Select Class:** Choose your class level (6–12)
 3. **Step 2 — Select Subject:** Pick a subject (e.g., Mathematics)
 4. **Step 3 — Select Chapter:** Browse chapters within the subject and pick one (e.g., "Number Systems")
-5. **Step 4 — Select Difficulty:**
+5. **Step 4 — Select Question Type and Difficulty:** Multiple Choice or Fill in Blanks, then
    - **Easy** — Fundamentals and basics
    - **Medium** — Application-level questions
    - **Hard** — Advanced and competitive exam-level questions
-6. Click **Start Session**
+6. Click **Start Learning**
 
 #### During a Study Session
 
@@ -160,18 +160,13 @@ Study sessions are the core learning experience. You practice MCQ and fill-in-th
 - After answering, you'll see:
   - ✅ Correct / ❌ Incorrect indicator
   - **Explanation** for the correct answer. A right answer moves on by itself after a moment; a wrong answer keeps its full explanation on screen until you tap **Next**, and **Report this answer** reports exactly that question
-  - **Related topic** link for deeper study
 - Every 10 answers the session pauses so you can choose **Continue** or **Finish**
-- Click **Next** to proceed to the next question
+- Click **Next question** to proceed
 
 #### Session Summary
 
 At the end of each session:
-- Total questions attempted
-- Accuracy percentage
-- Time taken
-- Breakdown by topic/difficulty
-- Points earned
+- Questions correct, with the number right and wrong and your score
 - The result card comes first. Any badge you just earned follows as its own card
 - The topics you got less than half right this session, with a **Practise these** button (or **Practise again**) as the main action
 - A one-line rating question when you leave the results (you can choose **Not now**)
@@ -189,31 +184,26 @@ Your dashboard is the home screen after login. It gives you an at-a-glance view 
 
 | Widget | What It Shows |
 |--------|---------------|
-| **Daily Streak** | Current consecutive-day login/study streak |
-| **Streak Freeze Status** | Whether you have a freeze available |
-| **Badges Earned** | Recent badge acquisitions |
+| **Streak** | Your current practice streak and the streak freezes you have |
 | **Daily Challenge** | Today's special challenge: play it and finish it right on the dashboard. It is the main start button; **Start Practicing** shows only when there is no challenge to start |
-| **Activity Chart** | Today's and this week's activity, from your real sessions (days follow India time) |
+| **Today's Activity** | Questions, accuracy and time for today, from your real sessions (days follow India time) |
 | **All time** numbers | Lifetime totals are labelled **All time** so they are not mistaken for today's |
-| **Mastery Overview** | Topic mastery distribution (Weak → Mastered) |
-| **Quick Actions** | Start study session, take quiz, view progress |
+| **Weekly activity and streak calendar** | Your recent practice days |
+| **Daily Goal** | Your target number of questions per day |
+| **Badges** and **Leaderboard** | Your badges and this week's top learners |
+| **Mastery Progress** | Topics by mastery, from getting started to mastered |
+| **Quick Actions** | Quick practice, take a quiz, review progress |
 
 #### Daily Challenges
 
 - A new challenge appears every day
 - Your answers are marked by the server when you finish, so the score is the real one
-- Attempt it to earn bonus points and maintain your streak
-- Challenges rotate across subjects
+- The subject and topic are picked for you
 
 #### Dashboard Tour and Help
 
 - A short tour of the dashboard runs the first time you open it (once per account, with a **Skip** button). Use **Help → Take the tour again** to see it again
 - **Help** on the dashboard (and a floating **Help** button on phones) opens a short form to send feedback or report a problem. See [Getting Help](#getting-help)
-
-#### Activity Charts
-
-- View your study hours per day for the current week
-- Click any bar to see that day's session details
 
 ---
 
@@ -275,19 +265,15 @@ Track your mastery level for every topic across subjects.
 #### Viewing Progress
 
 1. Click **Progress** in the sidebar
-2. Select a **subject** from the dropdown
-3. View topic-by-topic mastery breakdown
-4. Click any topic to see:
-   - Sessions attempted
-   - Accuracy trend over time
-   - Suggested next steps
+2. Select a **class** and **subject**
+3. See each chapter's coverage and mastery
+4. Open a chapter for its topic-by-topic breakdown. Tapping a topic starts practice for that chapter
 
 #### Subject-Level Summary
 
-- Overall mastery percentage per subject
-- Total questions attempted
-- Average accuracy
-- Time invested
+- Coverage: the topics you have explored
+- Mastery: your level of understanding
+- Chapter health across the subject
 
 #### AI Insights
 
@@ -339,9 +325,8 @@ AskAide AI keeps you motivated through gamification features.
 
 #### Daily Goals
 
-- Set a daily study goal (e.g., 30 minutes, 20 questions)
-- Track progress toward your goal on the dashboard
-- Earn bonus points for meeting your goal consistently
+- Set how many questions you want to answer each day
+- The dashboard shows your progress towards it
 
 ---
 
@@ -431,14 +416,13 @@ Until you do this, the bell panel shows these steps in place of the switch.
 
 ### Student Profile
 
-1. Click **Profile** in the sidebar
+1. Click your name at the top of the sidebar, then **Profile** (on phones, open the **Menu** tab)
 2. View your:
-   - Name, class, school
-   - Total points, badges, streak
-   - Subjects and mastery overview
-3. Click **Edit Profile** to update:
-   - Profile picture
-   - Class/subject changes
+   - Name, email and the month you joined
+   - Streak
+   - Study hours, sessions, average score and questions
+   - Badges and your Refer & Earn card
+3. You can change your name and your sign-in email here
 
 #### Changing Your Name
 
@@ -469,7 +453,7 @@ Until you enter the code, nothing changes on your account. If the code expired o
 
 ### Settings
 
-Open **Settings** from the **Account** section of the sidebar (on phones, from the **Menu** tab).
+Click your name at the top of the sidebar, then **Settings** (on phones, from the **Menu** tab).
 
 | Section | What you can do |
 |---------|-----------------|
@@ -487,11 +471,10 @@ Theme and sound choices are saved on the device you set them on.
 
 Explore the platform without creating an account.
 
-1. Click **Try Now** on the homepage
-2. Select a subject and chapter
-3. Choose difficulty
-4. Practice a limited set of questions
-5. When ready, sign up to save your progress
+1. On the homepage, click **Start practising free** (on phones, the **Try** tab)
+2. Practise one chapter (pick class, subject and chapter), or take the quick check of about 10 questions across several chapters where it is offered
+3. Answer the questions and see your score
+4. When ready, sign up to save your progress
 
 > **Note:** Progress from Try Now sessions is **not saved** to an account.
 
@@ -501,7 +484,7 @@ Explore the platform without creating an account.
 
 Generate exam papers instantly — no account required.
 
-1. Click **Free Paper Generator** on the homepage
+1. Click **Free Paper Generator** on the homepage (**Free Papers** in the top bar)
 2. Select **class** and **subject**
 3. Choose **chapters** to include — the generator shows how many questions of each type they have ready: MCQ, fill-in-the-blank, assertion-reason, 2-mark, 3-mark, 5-mark and case-based
 4. Pick **question types and counts** (up to 30 questions in total). With written questions ready for your chapters, the untouched default is a 20-mark class test
@@ -572,7 +555,7 @@ The account is switched off at once. For 30 days it can be restored on request; 
 ### Blog & SEO Pages
 
 - **Blog** — Educational articles, study tips, and exam strategies
-  - Accessible from the homepage footer or sidebar
+  - Accessible from the homepage top bar and footer
 - **SEO Pages** — Public subject and chapter overview pages
   - Found via search engines
   - Provide chapter summaries, key topics, and practice links
@@ -601,14 +584,9 @@ Teachers can create their own free account; you don't need your school to set yo
 
 #### Dashboard Overview
 
-| Widget | What It Shows |
-|--------|---------------|
-| **Assigned Classes** | Classes and subjects you teach |
-| **Student Count** | Total students across your classes |
-| **Chapter Analytics** | Upload status and processing state of chapters |
-| **Weak Topics Report** | Topics where students are struggling the most |
-| **Activity Feed** | Recent student activity in your classes |
-| **Quick Actions** | Create quiz, generate paper, view progress |
+The Teacher Dashboard has buttons for **Invite students**, **Quizzes**, **Question Papers** and **AI Generator**, your student count, and a card for each subject you teach.
+
+Open a subject card to see total students, average mastery, coverage, students who need help, chapter progress and the top weak topics, with links to **Students**, **Weak Topics** and **Activity**.
 
 ---
 
@@ -640,46 +618,44 @@ Only student accounts can join a class link.
 
 #### Creating a Quiz
 
-1. Click **Quizzes → Create New Quiz**
+1. On the Teacher Dashboard, click **Quizzes**, then **Create Quiz**
 2. Fill in quiz details:
-   - **Title** (e.g., "Chapter 3 — Algebra Test")
-   - **Class & Subject**
-   - **Time Limit** (in minutes)
-   - **Total Marks**
-   - **Instructions** (optional)
-3. Add questions using one of these methods:
+   - **Quiz Title** (e.g., "Chapter 3 — Algebra Test") and **Description**
+   - **Class**, **Subject**, chapters and sections
+   - **Time Limit**, **Allowed Attempts** and **Passing Percentage**
+   - **Show Answers** (when students see them), **Deadline** (optional) and **Shuffle Questions**
+3. Click **Create & Add Questions**, then add questions:
 
 **Option A — From Question Bank:**
 1. Click **Add from Question Bank**
-2. Filter by chapter, topic, difficulty (leave the chapter filter empty to search every chapter of the subject)
-3. Select questions (checkboxes)
-4. Click **Add Selected**
+2. Filter by difficulty or type, or search. The list follows the chapters chosen for the quiz (all chapters of the subject if none)
+3. Select questions (checkboxes) and add them
 
 **Option B — Custom Questions:**
-1. Click **Add Custom Question**
-2. Choose type: MCQ or Fill-in-the-blank
-3. Enter question text, options/correct answer, and explanation
+1. Click **Create Custom Question**
+2. Choose type: Multiple Choice or Fill in the Blank
+3. Enter the question, options or correct answer, difficulty, marks and an optional explanation
 4. Repeat for each question
 
 4. **Reorder questions** by dragging (optional)
-5. Click **Save as Draft** or **Publish**
+5. Click **Publish** when it is ready. Until then the quiz stays a draft
 
 #### Publishing a Quiz
 
 - **Draft** → **Published** makes it visible to students. There is one **Publish** button, in the header
 - A published quiz whose deadline has passed shows as **Closed** in your quiz list, and the counts at the top (draft, published, closed) cover the whole list
-- Set an **available from** and **deadline** date/time
+- Set the optional **deadline** in the quiz settings
 - Students see it in their quiz list once published
 
 #### Quiz Analytics
 
 After students attempt the quiz:
-1. Click **Analytics** on the quiz card
+1. Open **Analytics** on the quiz card
 2. View:
-   - Average score, highest/lowest scores
-   - Per-question accuracy (% who got it right)
-   - Time distribution
-   - Student-by-student breakdown
+   - Students assigned and completed, average score and pass rate
+   - Average time spent
+   - Question-by-question analysis with the answer distribution
+   - Top performers and students who need attention
 
 #### Homework Status & Reminders
 
@@ -707,18 +683,19 @@ Each row shows when the student was last reminded. If you have the parent's numb
 
 Generate exam-ready question papers with a custom difficulty mix, or exact counts per question type.
 
-1. Click **Paper Generator** in the sidebar. A teacher who signed up on their own can use it through their class links
+1. Click **Papers** in the sidebar (or **Question Papers** on the Teacher Dashboard). A teacher who signed up on their own can use it through their class links
 2. Configure:
    - **Class & Subject**
    - **Chapters** to include — see how many questions of each type are ready
-   - **Question Types and Counts** — MCQ, fill-in-the-blank, assertion-reason, 2/3/5-mark and case-based (up to 30 questions; written types are never topped up from another type), or a difficulty distribution (Easy ___% / Medium ___% / Hard ___%)
+   - **Question types** — MCQ and fill-in-the-blank, with the number of **Easy**, **Medium** and **Hard** questions
+   - Title, school name, answer key and custom instructions
 3. Click **Generate Paper**
 4. **Preview** the generated paper on the hand-made school paper view (sections A/B, continuous numbering, Set A + Set B)
 5. **Edit** right there — swap, edit or move questions, add your own, fix marks and answers — it autosaves
 6. **Download PDF** (the PDF embeds a print-safe font — a DejaVu Serif Condensed subset — so symbols like √, π, ∠ and H₂O print correctly) or the editable **Word** file
 7. **Share** the paper as a PDF; the separate answer key is available for download
 
-> **Tip:** Generated papers follow standard Indian exam formatting with sections, marks distribution, and instructions. Written questions (assertion-reason, 2/3/5-mark, case-based) live in a separate reviewed store — they never end up in student practice, quizzes or public pages. All your papers stay in **Paper History**.
+> **Tip:** Generated papers follow standard Indian exam formatting with sections, marks distribution, and instructions. Assertion-reason, 2/3/5-mark and case-based questions are offered in the [Free Paper Generator](#free-paper-generator-no-signup). All your papers stay in **Paper History**.
 
 ---
 
@@ -726,16 +703,15 @@ Generate exam-ready question papers with a custom difficulty mix, or exact count
 
 Use natural language to generate educational content.
 
-1. Click **AI Assistant** in the sidebar
+1. Tap the floating **Ask AI** button to chat, or click **AI Generator** on the Teacher Dashboard
 2. Type a prompt, for example:
    - *"Generate a 20-question MCQ quiz on Class 10 Physics Chapter 2 — Light"*
    - *"Create a practice paper for Class 8 Mathematics, Chapters 1–3, 50 marks"*
    - *"Write notes on Class 12 Chemistry — Organic Reactions"*
    - *"Make a homework assignment on Class 9 Biology — Tissues"*
    - *"Generate a worksheet with 15 fill-in-the-blank questions on Class 7 History — Medieval India"*
-3. The AI generates content
-4. **Review** and **edit** as needed
-5. **Save** to your question bank or **publish** directly
+3. Answer any follow-up questions; the AI then generates the content
+4. **Review** it, and use **Download PDF** to keep or print it
 
 If you send something that isn't a request (a thank-you or an off-topic message), the assistant just replies briefly instead of asking which chapter. If it fails, **Report this problem** appears under the message.
 
@@ -755,22 +731,17 @@ If you send something that isn't a request (a thank-you or an off-topic message)
 
 Monitor how your students are performing.
 
-1. Click **Student Progress** in the sidebar
-2. Select a **class** and **subject**
-3. View:
-   - Per-student mastery overview
-   - Topic-by-topic breakdown
-   - Weak topics across the class (aggregated)
-   - Individual student drill-down
+1. On the Teacher Dashboard, open a subject card
+2. Open **Students** for the student list (with search), **Weak Topics** for class-wide weak areas, or **Activity** for recent activity
 
 #### Individual Student View
 
 1. Click on a student's name
 2. See:
-   - Subject-level progress
-   - Chapter-level mastery
-   - Recent sessions and quiz scores
-   - Weak areas requiring attention
+   - Mastery and coverage
+   - Chapters started and when the student was last active
+   - Chapter-by-chapter progress
+   - Recommendations
 
 ---
 
@@ -853,97 +824,46 @@ Some schools give parents a password slip instead of an email login. The school 
 
 ## Admin Guide
 
-The **Admin Panel** sections below are for AskAide platform administrators. Schools run their day-to-day work in **School Ops**, described at the end of this guide.
+The **Admin Panel** sections below are for AskAide platform administrators (click **Admin** in the sidebar). Schools run their day-to-day work in **School Ops**, described at the end of this guide.
+
+The panel has tabs for Overview, Schools, Teachers, Principals, Students, Sections, Mappings, Upload, Chapters, Relations, Topics, Feedback, Campaigns, Announcements and AI System.
 
 ### School Management
 
-Admins manage the entire school's data on the platform.
-
 #### Creating a School
 
-1. Click **Admin Panel → Schools**
+1. Open **Admin Panel → Schools**
 2. Click **Add School**
-3. Fill in:
-   - School name
-   - Address
-   - Contact email & phone
-   - Board (CBSE / ICSE / State)
-4. Click **Save**
+3. Fill in the school name and code, address, board, phone, email and website
+4. Click **Create School**
 
 #### Editing a School
 
-1. Click on the school name in the list
-2. Edit fields as needed (name, code, address, board, phone, email and website; they appear on printed receipts, transfer certificates and report cards)
-3. Click **Update**
-
-#### Deleting a School
-
-1. Click the **Delete** icon next to the school
-2. Confirm the deletion
-3. All linked teachers, students, and sections are unlinked (not deleted)
+1. Click the edit icon next to the school
+2. Change the fields (they appear on printed receipts, transfer certificates and report cards)
+3. Click **Update School**
 
 ---
 
 ### Teacher Management
 
-#### Individual Teacher Creation
+1. Open **Admin Panel → Teachers** and select a school
+2. Under **Add New Teachers**, enter full name, email, password and phone, or use **Auto-generate Email & Password**. **Add Row** adds several teachers at once
+3. Save, and pass the login details to the teachers yourself
 
-1. Click **Admin Panel → Teachers**
-2. Click **Add Teacher**
-3. Fill in:
-   - Name
-   - Email
-   - Phone (optional)
-   - Subjects they teach
-4. Click **Save** — an invite email is sent automatically
+In the list you can edit a teacher's name and email, or delete the teacher (permanent).
 
-#### Bulk Teacher Creation
-
-1. Click **Bulk Import**
-2. Download the **CSV template**
-3. Fill in teacher details in the template
-4. Upload the completed CSV
-5. Review the preview table
-6. Click **Confirm Import**
-7. All teachers are created and invite emails are sent
-
-#### Managing Teachers
-
-- **Edit:** Click teacher name → update info → Save
-- **Deactivate:** Toggle the active status (teacher loses access but data is preserved)
-- **Delete:** Permanently removes the teacher (use with caution)
+Principal accounts are created in the same way from the **Principals** tab.
 
 ---
 
 ### Student Management
 
-#### Individual Student Creation
+1. Open **Admin Panel → Students** and select a school
+2. Under **Add New Students**, enter full name, email, password and phone, or use **Auto-generate Email & Password**. **Add Row** adds several at once
+3. Save, and pass the login details to the students yourself
 
-1. Click **Admin Panel → Students**
-2. Click **Add Student**
-3. Fill in:
-   - Name
-   - Email
-   - Class
-   - Section
-   - Parent email (optional)
-4. Click **Save** — invite sent to student and parent (if provided)
-
-#### Bulk Student Creation
-
-1. Click **Bulk Import**
-2. Download the **CSV template**
-3. Fill in student details
-4. Upload the CSV
-5. Review the preview
-6. Click **Confirm Import**
-
-#### Managing Students
-
-- **Edit:** Click student name → update info → Save
-- **Transfer:** Move student to a different class/section
-- **Deactivate:** Revoke access without deleting data
-- **Delete:** Permanent removal
+In the list you can edit a student's name and email, or delete the student (permanent). To load a whole class from a file, use [Student Import](#student-import).
 
 ---
 
@@ -951,130 +871,64 @@ Admins manage the entire school's data on the platform.
 
 Sections group students within a class (e.g., Class 10 — Section A, B, C).
 
-#### Creating a Section
+1. Open **Admin Panel → Sections**
+2. Select a school and class
+3. Click **Add Section** (name and maximum strength), or **Bulk Add Sections** and type names separated by commas
+4. Use the edit and delete icons to change a section later
 
-1. Click **Admin Panel → Sections**
-2. Click **Add Section**
-3. Select **Class** (6–12)
-4. Enter **Section name** (e.g., "A", "B", "Science Stream")
-5. Click **Save**
-
-#### Editing/Deleting Sections
-
-- Click a section to edit its name or class. A principal can also set a section's medium of instruction, and pick its class teacher (see [Attendance, Timetable & Gradebook](#attendance-timetable--gradebook))
-- Delete a section (students are unlinked, not deleted)
+A principal can also set a section's medium of instruction, and pick its class teacher (see [Attendance, Timetable & Gradebook](#attendance-timetable--gradebook)).
 
 ---
 
 ### Link Management
 
-Manage teacher–student assignments.
+Link teachers to students.
 
-#### Assigning a Teacher to Students
+1. Open **Admin Panel → Mappings**
+2. Select the school, teacher, class and subject (section is optional)
+3. Select the **students** (or **Select All**)
+4. Click **Link N Students**
 
-1. Click **Admin Panel → Links**
-2. Select a **Teacher**
-3. Select the **students** (checkboxes, or "Select All" for a class)
-4. Click **Link Selected**
-
-#### Viewing Existing Links
-
-- The links page shows a table:
-  - Teacher name → Assigned students
-- Filter by teacher, class, or section
-
-#### Removing Links
-
-1. Find the link in the table
-2. Click **Unlink**
-3. The teacher loses access to that student's data (student data is preserved)
+To review existing links, use [Relation View](#relation-view).
 
 ---
 
 ### Chapter Upload
 
-Upload PDF textbooks for AI processing (RAG, embeddings, question generation).
+Upload a chapter PDF for AI processing (embeddings and question generation).
 
-#### Uploading a Chapter PDF
+1. Open **Admin Panel → Upload**
+2. Select **Class** and **Subject**
+3. Select an existing chapter name or type a new one
+4. Choose the PDF (one at a time)
+5. Click **Upload Chapter**
 
-1. Click **Admin Panel → Chapter Upload**
-2. Select **Subject** and **Class**
-3. Click **Choose File** and select a PDF
-4. Enter:
-   - Chapter name
-   - Chapter number (optional)
-5. Click **Upload**
-6. The PDF is sent to the AI service for:
-   - Text extraction
-   - Chunking and embedding
-   - Indexing in the vector database
-7. Processing status appears in the list:
-   - 🟡 **Processing** — Being analyzed by AI
-   - 🟢 **Ready** — Available for quizzes and paper generation
-   - 🔴 **Failed** — Check error message and retry
-
-#### Bulk Upload
-
-1. Select multiple PDFs
-2. Assign class/subject to each
-3. Upload all at once
-4. Monitor processing status in the list
+The page confirms that AI processing has started. It runs in the background; check the result in the **Topics** tab.
 
 ---
 
 ### Chapter Management
 
-Manage chapters and their topics after upload.
+#### Topics tab
 
-#### Viewing Chapters
+Pick a class and subject to see each chapter and its linked topics. Use **Check RAG** to see whether a chapter's content is indexed (**RAG Active** or **RAG Missing**).
 
-1. Click **Admin Panel → Chapters**
-2. Browse by **Class** and **Subject**
-3. View:
-   - Chapter name and status
-   - Number of topics extracted
-   - **Question count** per chapter (red when `0`, green when questions exist)
-   - Upload date
-   - Processing status
+#### Chapters tab
 
-#### Generating Questions
+Pick a class and subject.
 
-- Each chapter has a **Generate Questions** button that triggers AI question generation in the background (fire-and-forget).
-- The button is **disabled until the chapter has topics** — upload and ingest the chapter PDF first.
-- After triggering, refresh to watch the question count grow as questions are generated.
-
-#### Editing Chapters
-
-- Click a chapter to:
-  - Rename it
-  - Edit topic names
-  - Delete individual topics
-  - Re-upload the PDF (re-process)
-
-#### Deleting Chapters
-
-- Click **Delete** on a chapter
-- Confirm deletion
-- The associated vector embeddings are removed from the AI service
+- **Generate Questions** on a chapter starts AI question generation in the background. It is disabled until the chapter has topics
+- **Generate next 3 empty** starts generation for up to three chapters of the class that have no questions yet
+- **Refresh** reloads the list
+- Select one or more chapters and delete them. Their indexed content is also removed from the AI service
 
 ---
 
 ### Relation View
 
-Visualize the complete school hierarchy.
-
-1. Click **Admin Panel → Relations**
-2. See a tree/list view:
-   - **School** → **Teachers** → **Students** → **Sections**
-   - Or: **School** → **Sections** → **Students** ← **Teachers**
-3. Click any node to expand/collapse
-4. Click a student to see their assigned teachers
-5. Click a teacher to see their assigned students and classes
-
-This is useful for:
-- Auditing assignments
-- Finding unassigned students
-- Verifying teacher workloads
+1. Open **Admin Panel → Relations** and select a school
+2. See a table of teacher, student, class, section and subject
+3. Filter by teacher, class, subject or section
 
 ### Announcements
 
@@ -1094,14 +948,6 @@ Things to know:
 - Pressing Send twice cannot send two copies
 - The **Sent** list shows each announcement with how many people it reached and how many have read it, and once the phone alerts are sent, how many phones they reached ("pushed to N phones"). Phone alerts go out in the background, so the number can appear a little after the send, and does not appear if phone alerts are not switched on for AskAide. If a send stops partway it is shown as **Stopped**, with the number reached
 - **Withdraw** removes it from every bell, including for people who already read it. It cannot take back a phone alert that was already shown. It stays in the list as **Withdrawn**
-
----
-
-### Admin Overview & Feedback
-
-- **Needs attention** at the top of the Admin Panel overview lists what to look at today
-- Failed question-generation jobs show a plain reason and can be retried, one at a time or a few together
-- When you mark a student's report **resolved**, you can tell the student with a short message in their bell
 
 ---
 
@@ -1213,7 +1059,7 @@ Open **Logins → Students**, pick a section, and print slips for its students s
 |-------|----------|
 | **Can't login** | Check email/password, reset password via "Forgot Password" |
 | **No quizzes showing** | Ensure your teacher has published the quiz and assigned it to your class |
-| **Chapter not processing** | Check admin panel for error status; re-upload the PDF |
+| **Chapter not processing** | Check the chapter in the admin **Topics** tab (**Check RAG**); re-upload the PDF |
 | **Slow page load** | Clear browser cache, check internet connection |
 | **Parent can't see child** | Ask your school office to check that your child is on a class list and that your parent login is linked to them |
 | **Parent slip login doesn't work** | Type the Login ID and Password exactly as printed. If the slip is lost or old, ask the school office for a new one |
@@ -1221,7 +1067,7 @@ Open **Logins → Students**, pick a section, and print slips for its students s
 | **Email confirmation banner won't go away** | Open the link in your confirmation email, or tap **Resend** on the banner for a new one (a link works once and lasts 7 days) |
 | **"You've used today's AI insights" or a daily limit message** | AI insights and the teacher AI assistant have a daily limit per person. It resets at midnight India time; until then you see your last insight again |
 | **Password rejected** | A new password needs at least 8 characters, including one letter and one number |
-| **AI generates wrong content** | Edit the generated content before publishing; provide more specific prompts |
+| **AI generates wrong content** | Review it before using it, and give a more specific prompt |
 | **Quiz results not showing** | Ensure quiz is submitted (not just saved); check analytics tab |
 | **Streak not updating** | Streak requires completing at least one question; login alone doesn't count |
 | **Can't make a challenge** | Answer at least 3 multiple-choice questions in the session first |

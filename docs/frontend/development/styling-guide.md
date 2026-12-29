@@ -264,7 +264,7 @@ MUI has been fully removed. Use the shared components instead:
 **Files:** `/src/index.css`, `/src/styles/tokens.css`, `/src/styles/components.css`, `/src/styles/themes/*.css`
 
 `index.css` contains:
-- Tailwind directives (`@tailwind base/components/utilities`)
+- Tailwind imports (`tailwindcss/base`, `components`, `utilities`) with `styles/components.css` before the utilities
 - Global resets
 - Custom utility classes
 - Animation definitions
@@ -273,33 +273,15 @@ MUI has been fully removed. Use the shared components instead:
 
 ## Animation Classes
 
-```css
-/* Fade in */
-.fade-in {
-  animation: fadeIn 0.3s ease-in-out;
-}
+`index.css` defines a few ready-made animation classes; Tailwind's config adds `animate-fade-up`, `animate-fade-in`, `animate-shimmer-slide` and `animate-ticker`.
 
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-/* Slide up */
-.slide-up {
-  animation: slideUp 0.3s ease-out;
-}
-
-@keyframes slideUp {
-  from { 
-    opacity: 0; 
-    transform: translateY(20px); 
-  }
-  to { 
-    opacity: 1; 
-    transform: translateY(0); 
-  }
-}
+```jsx
+<div className="animate-fade-in-up">…</div>   {/* fade in while sliding up */}
+<div className="animate-scale-up">…</div>
+<div className="shimmer">…</div>              {/* loading skeleton */}
 ```
+
+All animations and transitions are cut to near zero when the user prefers reduced motion.
 
 ---
 

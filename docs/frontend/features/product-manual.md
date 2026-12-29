@@ -48,7 +48,7 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 ### 🏫 Institution Management
 - **School Onboarding**: Multi-tenant support for managing multiple schools.
 - **Class & Section Support**: Flexible hierarchy (School -> Class -> Section).
-- **Roster Management**: Bulk upload and management of Teachers and Students.
+- **Roster Management**: Manage teachers and students, and import students from a spreadsheet (School Ops > Import).
 - **Curriculum Management**: Upload Textbook PDFs to automatically extract Chapters and Topics via AI.
 - **Class Links**: Teachers sign up on their own and bring students in with a link or QR code, no admin needed.
 - **School Ops**: Fees and receipts, day book, attendance (with WhatsApp messages to parents of absent children and a class teacher per section), timetable and cover, gradebook and report cards, transfer certificates, notices, parent and student logins, year-end promotion and student import, for principals, teachers and SuperAdmin. A Principal can set up their own school. The academic year and the school's medium are set once and every screen opens on them. Each job is its own tabbed screen.
@@ -148,24 +148,22 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 *The power user managing the platform's data and access.*
 
 #### **Workflow 1: Onboard a School & Users**
-1.  **School Setup**: Go to **Admin Panel > School Management**. Create a new School.
-2.  **Teacher Setup**: Go to **Teacher Management**.
-    *   Create individual teachers or **Bulk Upload** via CSV.
-3.  **Student Setup**: Go to **Student Management**.
-    *   Create students or **Bulk Upload**.
-4.  **Class Sections**: Go to **Section Management** to define sections (e.g., "9th - A", "10th - B").
+1.  **School Setup**: Go to **Admin Panel > Schools**. Create a new School.
+2.  **Teacher Setup**: Go to **Teachers** and add teachers (several rows can be added at once).
+3.  **Class Sections**: Go to **Sections** to define sections (e.g., "9th - A", "10th - B").
+4.  **Student Setup**: Add them in **Students** (several rows at once), or import a whole list from a spreadsheet under **School Ops > Import students**.
 
 #### **Workflow 2: Assign Teachers to Classes**
-1.  **Navigate**: Go to **Admin Panel > Link Management** (Teacher-Student Linking).
+1.  **Navigate**: Go to **Admin Panel > Mappings** (Teacher-Student Linking).
 2.  **Assign**: Select a Teacher and assign them to specific Students or entire Sections.
     *   *Note*: This controls what data the Teacher sees in their dashboard.
 
 #### **Workflow 3: Curriculum Management**
-1.  **Navigate**: Go to **Chapter Upload**.
+1.  **Navigate**: Go to **Admin Panel > Upload**.
 2.  **Upload**: Upload a textbook PDF for a specific Subject/Class.
 3.  **Process**: The system uses AI to parse the PDF, creating **Chapters** and extracting **Topics** automatically.
-4.  **Verify**: Check **Chapter-Topic View** to ensure content was ingested correctly.
-5.  **Fill gaps**: Pick a class in chapter management. The coverage line shows how many chapters are covered, ready and still need a PDF. **Generate next 3 empty** starts questions for three chapters with none, so run it again once questions land.
+4.  **Verify**: Check the **Topics** tab to ensure content was ingested correctly.
+5.  **Fill gaps**: Pick a class in the **Chapters** tab. The coverage line shows how many chapters are covered, ready and still need a PDF. **Generate next 3 empty** starts questions for three chapters with none, so run it again once questions land.
 
 #### **Workflow 4: Send an Announcement**
 1.  **Navigate**: Open **Admin Panel > Announcements**.
@@ -182,7 +180,7 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 
 ### 👩‍🏫 **Teacher**
 *Monitors student performance and guides learning.*
-> **Status**: *Analytics come from the students linked to you (see "Teacher-Student Linking"). SuperAdmin sees sample data on the student list.*
+> **Status**: *Analytics come from the students linked to you (see "Teacher-Student Linking"). SuperAdmin sees sample data on the teacher screens.*
 
 #### **Workflow: Sign Up as a Teacher**
 1.  **Navigate**: Open "Teacher? Create a free teacher account" on the login or sign-up page (`/signup?role=teacher`), or the teacher link on **For Schools**.
@@ -206,7 +204,7 @@ AskAide AI is an advanced EdTech platform that delivers **AI-powered adaptive le
 3.  **Collect**: Use **Fees > Collect** to take a payment. One payment gives one receipt, and the receipt can be printed.
 4.  **Request a TC**: Use **TC** to request a transfer certificate. The principal approves it.
 
-#### **Core Workflow (Planned/In-Progress)**
+#### **Core Workflow**
 1.  **Dashboard**: Login to see an overview of assigned Classes/Sections.
 2.  **Class Analytics**: View aggregate performance (e.g., "Class 10-A is struggling with Geometry").
 3.  **Student Drill-down**: Click a specific student to view their detailed **Topic Mastery**.

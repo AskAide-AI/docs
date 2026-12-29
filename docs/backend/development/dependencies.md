@@ -6,7 +6,7 @@ sidebar_position: 400
 
 # AskAide AI - Dependencies
 
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-29
 
 ---
 
@@ -97,9 +97,9 @@ sidebar_position: 400
 
 | Package | Version | Purpose |
 |---------|---------|---------|
-| **otp-generator** | ^4.0.1 | Generate random OTP codes |
+| **otp-generator** | ^4.0.1 | Installed but no longer imported |
 | **ioredis** | ^5.11.1 | Redis client for the shared cache (AI insights, leaderboards, daily limits). Used only when `REDIS_URL` is set; otherwise an in-process LRU cache is used and the package is not connected |
-| **jsdom** | ^26.1.0 | DOM parsing for HTML processing |
+| **jsdom** | ^26.1.0 | Installed but no longer imported |
 | **node-cron** | ^4.2.0 | Scheduled job execution |
 | **express-list-endpoints** | ^7.1.1 | List all registered routes |
 
@@ -176,10 +176,11 @@ npm update
 | Package | Reason |
 |---------|--------|
 | `prisma` | Not used (Mongoose is the only ODM) |
+| `jsdom`, `otp-generator` | Not imported anywhere in the code |
 
 ```bash
 # To remove
-npm uninstall prisma
+npm uninstall prisma jsdom otp-generator
 ```
 
 ---

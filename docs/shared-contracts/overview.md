@@ -20,7 +20,7 @@ When a change affects a request/response shape crossing the Backend ↔ AI Servi
 | `data-models.ts` | Canonical TypeScript types for request/response shapes |
 | `data-models.schema.json` | Hand-maintained JSON Schema mirror of `data-models.ts` |
 | `integration-guide.md` | Short stub — the full guide lives in the team's private documentation |
-| `QUICK_START.md` | Setup guide for all three repos |
+| `QUICK_START.md` | Notes on the team's per-repo assistant-skill setup |
 
 ## API Response Envelope
 

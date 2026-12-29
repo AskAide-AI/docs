@@ -7,7 +7,7 @@ sidebar_position: 140
 # State Management
 
 > How global state is managed in the AskAideAI frontend application.
-> Last Updated: October 10, 2026
+> Last Updated: December 29, 2026
 
 ---
 
@@ -95,7 +95,7 @@ const isAuthenticated = !!useSelector(state => state.auth.token);
 - User data is in `profileSlice`, not `authSlice`
 - Refreshing is done by `refreshAccessToken()` in `src/api/axios.js`, not by a thunk. Refresh tokens are single-use, so it runs one refresh at a time per tab and, with a Web Lock, across tabs. A tab that waited for the lock reuses the tokens the other tab just saved instead of refreshing again.
 
-> **SSR Safety:** All three slices guard `localStorage` access with `typeof window !== 'undefined'` in their `initialState`. This is required for the `vite-prerender-plugin` build step which runs in Node.js. Do not add direct `localStorage` calls to `initialState` without this guard.
+> **SSR Safety:** The auth, profile and session slices guard `localStorage` access with `typeof window !== 'undefined'` in their `initialState`. This is required for the `vite-prerender-plugin` build step which runs in Node.js. Do not add direct `localStorage` calls to `initialState` without this guard.
 
 ---
 
@@ -111,7 +111,7 @@ const isAuthenticated = !!useSelector(state => state.auth.token);
     _id: string,
     name: string,
     email: string,
-    role: 'Student' | 'Parent' | 'Teacher' | 'SuperAdmin',
+    accountType?: 'Student' | 'Parent' | 'Teacher' | 'Principal' | 'SuperAdmin',
     image: string,
     // ... other user fields
   } | null,
@@ -128,19 +128,15 @@ const isAuthenticated = !!useSelector(state => state.auth.token);
 **Usage Example:**
 ```jsx
 import { useSelector, useDispatch } from 'react-redux';
-import { setUser } from '@/store/slices/profileSlice';
+import { fetchUserDetails } from '../api/auth.api';
 
-function ProfilePage() {
+function ProfileName() {
   const dispatch = useDispatch();
-  const { user, loading } = useSelector(state => state.profile);
-  
-  const handleUpdate = async (data) => {
-    const response = await profileService.update(data);
-    dispatch(setUser(response.data));
-  };
-  
-  if (loading) return <Spinner />;
-  
+  const user = useSelector(state => state.profile.user);
+
+  // The thunk calls GET /profile/details and dispatches setUser
+  useEffect(() => { dispatch(fetchUserDetails()); }, [dispatch]);
+
   return <div>{user?.name}</div>;
 }
 ```
@@ -177,35 +173,22 @@ function ProfilePage() {
 **Usage Example:**
 ```jsx
 import { useSelector, useDispatch } from 'react-redux';
-import { setSessionStarted, setUserAnswers } from '@/store/slices/sessionSlice';
+import { setSessionStarted } from '../store/slices/sessionSlice';
 
+// Questions and the current session live in component state, not in this slice.
 function StudyPage() {
   const dispatch = useDispatch();
-  const { 
-    sessionStarted, 
-    currentQuestion, 
-    questions 
-  } = useSelector(state => state.session);
-  
-  const handleStart = (config) => {
-    dispatch(startSession(config));
+  const sessionStarted = useSelector(state => state.session.sessionStarted);
+  const [session, setSession] = useState(null);
+
+  const handleStart = (newSession) => {
+    setSession(newSession);
+    dispatch(setSessionStarted(true));
   };
-  
-  const handleAnswer = (answer) => {
-    dispatch(submitAnswer(answer));
-  };
-  
-  return (
-    <div>
-      {sessionStarted ? (
-        <QuestionPractice 
-          onAnswer={handleAnswer} 
-        />
-      ) : (
-        <StudyConfig onStart={handleStart} />
-      )}
-    </div>
-  );
+
+  return sessionStarted
+    ? <QuestionPractice session={session} />
+    : <StudyConfig onStartSession={handleStart} />;
 }
 ```
 
@@ -278,10 +261,12 @@ const app = (
 );
 
 const rootElement = document.getElementById('root');
-// hydrateRoot if page was prerendered, createRoot for fresh render
-if (rootElement.hasChildNodes()) {
+// Hydrate only when the prerendered markup belongs to this path
+// (its canonical link matches); otherwise clear it and render fresh.
+if (isHydratable) {
   hydrateRoot(rootElement, app);
 } else {
+  rootElement.innerHTML = '';
   createRoot(rootElement).render(app);
 }
 ```
@@ -305,8 +290,7 @@ if (rootElement.hasChildNodes()) {
 
 ### Use React Context For:
 - ✅ Theme preferences
-- ✅ Localization settings
-- ✅ Feature flags
+- ✅ Sound preferences
 
 ---
 
@@ -316,7 +300,7 @@ if (rootElement.hasChildNodes()) {
 
 | Context | Value | Persistence |
 |---------|-------|-------------|
-| `ThemeContext` | `theme`, `toggleTheme` (dark/light via a `.dark` class on `<html>`) | localStorage `theme` |
+| `ThemeContext` | `theme`, `themes`, `setTheme`, `cycleTheme`, `nextTheme` (Light, Dark or Notebook via `data-theme` on `<html>`) | localStorage `theme` |
 | `SoundContext` | `soundEnabled` and sound helpers | localStorage `soundEnabled` |
 
 Both are re-exported as hooks (`useTheme`, `useSound`) from `src/hooks/index.js`. There is no `StudyContext`.

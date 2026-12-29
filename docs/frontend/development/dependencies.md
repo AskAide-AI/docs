@@ -89,7 +89,7 @@ sidebar_position: 220
 ### Dev Server
 | Package | Version | Purpose |
 |---------|---------|---------|
-| nodemon | ^3.1.0 | Auto-restart for the local Express server in `server/` |
+| nodemon | ^3.1.0 | Used only by the old `dev:server` script, which does not work (there is no `server/` directory) |
 
 ### Testing
 | Package | Version | Purpose |
@@ -100,6 +100,12 @@ sidebar_position: 220
 | @testing-library/jest-dom | ^6.9.1 | DOM matchers |
 | @testing-library/user-event | ^14.6.1 | Interaction simulation |
 | playwright | 1.63.0 | Manual, CLI-driven browser checks (not a test suite) |
+
+### Content Scripts
+| Package | Version | Purpose |
+|---------|---------|---------|
+| pdf-lib | ^1.17.1 | Stamps the hosted previous-year PDFs |
+| qrcode | ^1.5.4 | QR code in that stamp |
 
 ---
 
@@ -114,6 +120,7 @@ sidebar_position: 220
 | clsx | 2.1.1 | Conditional class names |
 | docx | 9.8.1 | DOCX generation (question paper export) |
 | jspdf | ^4.2.1 | PDF generation |
+| katex | ^0.16.47 | Maths rendering in Board Sprint answers |
 | dotenv | ^16.4.5 | Environment variables |
 | read-excel-file | ^9.3.14 | Read Excel imports |
 | recharts | ^3.8.1 | Charts (progress and dashboards) |
@@ -197,7 +204,7 @@ Before adding a dependency, consider:
 {
   "scripts": {
     "dev": "vite",
-    "build": "npm run sitemap && vite build",
+    "build": "npm run sitemap && node scripts/shard-chapter-content.mjs && vite build && node scripts/write-app-shell.mjs && node scripts/write-llms-txt.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "server": "node server/index.js",

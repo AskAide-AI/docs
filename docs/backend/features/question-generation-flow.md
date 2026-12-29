@@ -13,8 +13,8 @@ and "run out" gracefully. Touches all three repos:
 Frontend (useQuestionPolling) ─▶ Backend (questions.service) ─▶ AI Service (/v1/generate-questions)
 ```
 
-Owner of the logic: `Backend/src/modules/questions/services/questions.service.js`.
-Client: `Frontend/src/hooks/useQuestionPolling.js` + `components/study/QuestionPractice.jsx`.
+Owner of the logic: `backend/src/modules/questions/services/questions.service.js`.
+Client: `frontend/src/hooks/useQuestionPolling.js` + `components/study/QuestionPractice.jsx`.
 
 ---
 
@@ -39,7 +39,7 @@ Response is the standard envelope; the batch result lives one level deep:
 |---------------|--------------------------------------------------|----------------------------------------|
 | _(absent)_    | `data.data` has questions                         | render them, stop polling              |
 | `generating`  | a background job is in flight (`data.stage` says where: `starting`, `writing`, `saving`) | poll again in 5s, **no** `retry` flag  |
-| `failed`      | last generation errored                           | re-kick with `retry=true` (max 2x); backend auto-recovers after a 2 min cooldown, or after 6 hours once it has failed 3 times in a row |
+| `failed`      | last generation errored                           | poll again with `retry=true` (max 2x). The backend ignores the flag: it restarts a failed job by itself after a 2 min cooldown, or after 6 hours once it has failed 3 times in a row |
 | `mastered`    | chapter is tapped out (content-complete)          | terminal — celebrate, offer next step  |
 
 `data.stage` is present only while `status` is `generating`. It is the job's
@@ -59,25 +59,30 @@ Before saving, questions are compared with the stored ones on a normalised form 
 
 ## 2. Backend state machine (`_handleNoQuestions`)
 
-When a session has no unanswered questions left:
+When a session has no unanswered questions left (the public demo school never
+starts generation; it gets `failed` with a "try another chapter" message):
 
-1. **Job `processing` & fresh** → return `generating` with its `stage` (never block).
-2. **Job `processing` & stale** → atomically restart it (guarded on the `updatedAt`
+1. **Chapter has no topics** → return `failed` (generation could not succeed).
+2. **Job `processing` & fresh** → return `generating` with its `stage` (never block).
+3. **Job `processing` & stale** → atomically restart it (guarded on the `updatedAt`
    that was read, so only one request relaunches), return `generating`. "Stale"
    means no heartbeat for 90 s (see below); a job with no heartbeat (started
    before heartbeats existed) keeps the old rule of 5 min without an update.
-3. **Job `failed` & cooldown elapsed** → auto-recover (atomically reset to
+4. **Job `failed` & cooldown elapsed** → auto-recover (atomically reset to
    `processing`), restart background generation, return `generating`. The
    cooldown is 2 min, but after 3 failures in a row (`failedAttempts`) it is
    6 hours.
-4. **Content-complete?** (see §3) → return `mastered`. Terminal, *even on retry*.
 5. **Job `failed` & cooldown not elapsed** → return `failed`. After 3 failures in
    a row the message is a friendly "we couldn't make questions for this
    selection right now, try another chapter or difficulty, or come back in a few
    hours".
-6. **Otherwise** (no job / completed pool drained / failed+retry) → **endless
+6. **Content-complete?** (see §3) → return `mastered`. Terminal.
+7. **Otherwise** (no job, or a completed job whose pool is drained) → **endless
    practice**: atomically claim the job and start background generation, return
    `generating`.
+
+Each run makes two AI calls: a small first batch (5 questions, one attempt),
+saved at once so the student can start, then the rest of the batch (30 in all).
 
 ### Race safety
 
@@ -173,6 +178,12 @@ QUESTION_PREFETCH_AHEAD=10   # warm next batch when this many or fewer remain
 QUESTION_MIN_NEW_PER_RUN=3   # a run adding fewer new questions = "low yield"
 QUESTION_LOW_YIELD_LIMIT=2   # consecutive low-yield runs before mastery
 QUESTION_HARD_CAP=300        # absolute cost ceiling per (chapter,type,difficulty)
+QUESTION_FIRST_BATCH_SIZE=5  # questions in the fast first AI call
+QUESTION_BATCH_SIZE=30       # questions per run, both calls together
+QUESTION_FIRST_BATCH_MAX_RETRIES=1  # AI attempts for the first call
+QUESTION_PREWARM_ON_UPLOAD=false    # true = generate as soon as a chapter PDF is ingested
+QUESTION_PREWARM_TYPES=mcq
+QUESTION_PREWARM_DIFFICULTIES=Easy,Medium,Hard
 ```
 The failed-job cooldown (2 min), the retry cap (3 failures, then 6 hours), the
 heartbeat (every 30 s, stale after 90 s) and the 30-minute takeover are fixed in
@@ -214,12 +225,11 @@ Structured logging (Winston) now covers the full generation lifecycle — every 
   yield-based, not count-based.
 - One unlucky low-yield random sample → can't trigger mastery (needs
   `LOW_YIELD_LIMIT` consecutive low-yield runs).
-- AI returns nothing and no questions exist → genuine `failed` (client may retry).
+- AI returns no questions at all → `failed`, even if older questions exist; it never counts toward mastery.
 - Tapped out before the student ever saw a question → friendly "try later".
 - Failed jobs auto-recover after 2 min cooldown (was: permanent death).
 - Non-11000 DB errors in job claim return graceful `generating` instead of 500.
 - Structured logging for generation lifecycle (info/warn/error with metadata).
-- All existing tests updated (48 tests).
 
 ---
 
@@ -227,7 +237,7 @@ Structured logging (Winston) now covers the full generation lifecycle — every 
 
 Done: non-blocking polling, endless practice, prefetch, **context rotation +
 dedup-on-insert + yield-based mastery**, mastery moment, failed-job auto-recovery,
-DB error resilience, structured production logging, updated test suite (48 tests).
+DB error resilience, structured production logging, updated test suite.
 
 When fresh-distinct questions run low, walk this ladder (cheapest + most valuable
 first) instead of only generating or only stopping:

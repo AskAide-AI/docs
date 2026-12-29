@@ -6,7 +6,7 @@ sidebar_position: 490
 
 # AI Service — Low-Level Design
 
-> **Verified against:** `ai-service` @ `e6043c7` (main), 2026-09-26. Updated for the changes through `ai-service` @ `5f143a1` (2026-12-04): model per AI feature, background warm-up, question-prompt trimming and over-asking, maths notation rules, option-letter clean-up, second-person student insights, and the default embedding chain; and through `d10146b` (2026-12-16): topic matching threshold, language-chapter question rules, agent replies to non-requests and the per-request trace. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md).
+> **Verified against:** `ai-service` @ `e6043c7` (main), 2026-09-26. Updated for the changes through `ai-service` @ `5f143a1` (2026-12-04): model per AI feature, background warm-up, question-prompt trimming and over-asking, maths notation rules, option-letter clean-up, second-person student insights, and the default embedding chain; and through `d10146b` (2026-12-16): topic matching threshold, language-chapter question rules, agent replies to non-requests and the per-request trace. Re-checked against `d10146b` on 2026-12-29 (threading, timeouts, rate-limit key, conversation ownership, keep-alive, error handling). See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md).
 
 This document describes how the AI Service is built, class by class and flow by flow. Every non-obvious claim cites a repo-relative code location. Items marked "(not verified)" could not be confirmed from code alone.
 
@@ -27,7 +27,7 @@ The AI Service is a single FastAPI application (`main.py`) that owns everything 
 
 Out of scope (owned by the Backend): end-user authentication and JWTs, chapter/class/subject CRUD, PDF storage, question persistence, quiz lifecycle. The service **trusts** the `teacher_id` / `user_id` values the Backend passes (see §9.2).
 
-**Callers observed in the Backend** (grep of `Backend/src` for `/v1/...`): `upload-document`, `delete-document`, `search-document`, `generate-questions`, the three `ai-insights` routes, `ai-agent`, `ai-agent/stream`, `ai-agent/classes`, `ai-agent/tasks`, `ai-agent/health`, `ai-agent/generation/{id}` and `conversations`. No Backend call site was found for `upload-status`, `search-documents/batch`, `regenerate-topics`, `sync-chapter-topics`, `query`, `ai-agent/modify`, `ai-agent/history`, `ai-agent/chapters` or the legacy `teacher/*` routes.
+**Callers observed in the Backend** (grep of `Backend/src` for `/v1/...`): `upload-document`, `delete-document`, `search-document`, `generate-questions`, the three `ai-insights` routes, `ai-agent`, `ai-agent/stream`, `ai-agent/classes`, `ai-agent/tasks`, `ai-agent/health`, `ai-agent/generation/{id}`, `conversations` and the `admin/llm/*` routes. No Backend call site was found for `upload-status`, `search-documents/batch`, `regenerate-topics`, `sync-chapter-topics`, `query`, `ai-agent/modify`, `ai-agent/history`, `ai-agent/chapters` or the legacy `teacher/*` routes.
 
 ## 2. Tech stack and runtime
 
@@ -54,16 +54,16 @@ Declared but not imported anywhere: `rapidfuzz`, `sse-starlette`. `pyproject.tom
 
 - One uvicorn process serving `main:app`. No `Procfile`, `Dockerfile`, `render.yaml` or `--workers` flag exists in the repo; documented commands are `uvicorn main:app --reload --port 8000` (`README.md`, `setup_and_run.sh`, `.opencode.json`). `main.py` has no `__main__` block, so `python main.py` does not start a server.
 - Code comments state the deployment target is a 512 MB Render instance (`main.py` upload semaphore comment, `config.py`). Several in-memory structures assume exactly one worker (see §12).
-- Handlers are `async def`, but most services are synchronous (pymongo, redis-py, requests). Where the blocking work runs:
+- Handlers are `async def`, while most services are synchronous (pymongo, redis-py, requests), so blocking work is moved off the event loop:
 
 | Handler(s) | Blocking work runs on |
 |---|---|
-| `/v1/generate-questions` | `asyncio.to_thread` (default executor) |
+| `/v1/generate-questions`, `query`, `delete-document`, `search-document`, `sync-chapter-topics`, insights, `ai-agent`, `ai-agent/modify`, history, generation, classes, chapters, conversations, `teacher/create-quiz`, admin LLM routes | `asyncio.to_thread` (default executor) |
 | `/v1/upload-document`, `/v1/regenerate-topics` | `asyncio.create_task` → `UPLOAD_SEMAPHORE` (5) → `asyncio.to_thread` |
-| `/v1/ai-agent/stream` | `EducationAIAgent.process` via `loop.run_in_executor(None, ...)`; the follow-up streaming LLM call is iterated synchronously inside the async generator |
-| `/v1/search-documents/batch` | a new `ThreadPoolExecutor()` per request |
+| `/v1/ai-agent/stream` | `EducationAIAgent.process` and each event of the streaming LLM call via `loop.run_in_executor(None, ...)` |
+| `/v1/search-documents/batch` | `asyncio.gather` over one `asyncio.to_thread` per chapter |
 | Qdrant keep-alive | `asyncio.to_thread(qdrant.client.count, ...)` |
-| All other routes (`query`, `delete-document`, `search-document`, `sync-chapter-topics`, insights, `ai-agent`, `ai-agent/modify`, history, classes, chapters, conversations, `teacher/*`) | **directly on the event-loop thread** — a slow LLM or DB call blocks every other request for its duration |
+| Legacy `GET /v1/teacher/classes` | directly on the event-loop thread |
 
 Inside ingestion, summarization fans out on a bounded thread pool (`utils/thread_pool.py:ThreadPoolManager.imap`, `MAX_WORKERS`); the pool is created per call, not held for the process lifetime.
 
@@ -100,7 +100,7 @@ ai-service/
 
 | Package / module | Responsibility |
 |---|---|
-| `main.py` | App factory, `v1_router`, auth dependency, rate-limit and correlation middleware, lifespan tasks, upload task registry, SSE streaming, inline agent request/response models |
+| `main.py` | App factory, `v1_router`, auth dependency, rate-limit and correlation middleware, lifespan tasks, upload task registry, SSE streaming |
 | `config.py` | `Settings` (Qdrant, Mongo, Redis, provider keys, batch sizes, logging); `get_settings()` is `lru_cache`d; exports `.env` into `os.environ` with `override=False` |
 | `logger.py` | Coloured stdout loggers (`get_logger`), structlog JSON logger (`get_struct_logger`), `setup_loki_logging()` |
 | `db/` | Thin clients: `QdrantDB` (retrying wrapper), `MongoDB` (connect + ping, URI redaction), `RedisDB` (optional, degrades when unreachable) |
@@ -167,7 +167,7 @@ Feature services (`services/service.py`): `get_upload_service`, `get_generate_qu
 - `app = FastAPI(..., dependencies=[Security(verify_api_key)])` applies auth to every route; `v1_router = APIRouter(prefix="/v1")` holds all business routes and is included last.
 - Middleware (both `@app.middleware("http")`): `correlation_logging_middleware` is registered first and `rate_limit_middleware` second. Starlette makes the last-registered middleware outermost, so rate limiting runs first and 429 responses bypass the correlation logger.
 - Upload task registry: `_upload_tasks: Dict[str, Dict]` guarded by `threading.Lock` (`_task_get`, `_task_set`, `_task_delete`), because background threads write and the event loop reads.
-- Inline models: `AgentRequest`, `AgentResponse`, `ModifyRequest` (all other models live in `utils/schema.py`).
+- Request and response models, including `AgentRequest`, `AgentResponse` and `ModifyRequest`, live in `utils/schema.py`.
 - Admin LLM routes (`/v1/admin/llm/*`, tag `TAG_V1_ADMIN`), including the per-feature `features/{feature}` routes, are thin wrappers over `services/llm_admin.py`; test/activate run in a worker thread capped by `LLM_TEST_TIMEOUT` (§8.1).
 
 ### 4.3 RAGSystem — `services/rag.py`
@@ -182,7 +182,7 @@ Owns ingestion, retrieval and topic regeneration against one Qdrant collection. 
 | `delete_document(metadata: Dict[str, Any]) -> Dict` | Filter-delete of all chunks matching the metadata |
 | `search(query: str, limit: int = 5, filters: Optional[Dict] = None, is_nested_filter: bool = False) -> List[Dict]` | Vector search with a dict-built filter |
 | `search_scoped(query: str, scopes: List[Dict], chapter_ids: Optional[List[str]] = None, limit: int = 5) -> List[Dict]` | Vector search restricted to an OR of (class AND subject) pairs; returns `[]` when no valid scope (fail closed) |
-| `search_by_filter(limit: int = 5, filters: Optional[Dict] = None, is_nested_filter: bool = False)` | Filter-only scroll |
+| `search_by_filter(limit=5, filters=None, is_nested_filter=False, with_payload=True)` | Filter-only scroll; `with_payload` can select payload fields or skip them |
 | `create_payload_index(fields: List[str]) -> None` | Keyword payload index per field |
 | `build_filter(filter_dict)` / `build_filter_nested(filter_dict, nested_key=None)` | String value → `must` match; list value → `should` block; optional `NestedCondition` for the nested key |
 
@@ -293,15 +293,15 @@ Session store: Redis key `agent_session:` + UUID with a 1800 s TTL when `RedisDB
 
 ### 4.14 ConversationModel and DB clients
 
-- `models/conversation.py:ConversationModel(mongo)`: `create_conversation`, `list_conversations(user_id, limit=50)` (sorted by `updated_at` desc), `get_messages(conversation_id, limit=100)` (sorted by `created_at` asc), `add_message` (also bumps `updated_at`), `delete_conversation` (deletes the conversation filtered by owner, then all its messages). Instantiated per request.
-- `db/mongo_db.py:MongoDB(uri=None, db_name=None)`: `MongoClient(uri)` with driver defaults, then `server_info()` in the constructor (raises on failure). Falls back to `Settings` when args are `None`. Passwords are redacted in logs (`_redact_uri`).
+- `models/conversation.py:ConversationModel(mongo)`: `create_conversation`, `list_conversations(user_id, limit=50)` (sorted by `updated_at` desc), `get_messages(conversation_id, user_id, limit=100)` (sorted by `created_at` asc), `add_message(conversation_id, role, content, user_id)` (also bumps `updated_at`), `delete_conversation` (deletes the conversation, then its messages). Reads, appends and deletes are limited to the owning `user_id`; otherwise the route answers 404. Instantiated per request.
+- `db/mongo_db.py:MongoDB(uri=None, db_name=None)`: `MongoClient` with server-selection and connect timeouts of 10 s and a socket timeout of 30 s, then `server_info()` in the constructor (raises on failure). Falls back to `Settings` when args are `None`. Passwords are redacted in logs (`_redact_uri`).
 - `db/redis_db.py:RedisDB(host, port, channel=None, username=None, password=None)`: `decode_responses=True`, ping in the constructor. On failure it sets `_available=False` and `client=None` instead of raising. `set(key, value, expiry=None)` uses `SETEX` when `expiry` is given; values are JSON-encoded. `set`/`get` do not check `_available` themselves.
 
 ### 4.15 Implemented but unwired
 
 | Module | Status |
 |---|---|
-| `services/ai/*` | No route; `get_ai_orchestrator()` would build its own `RAGSystem()`, bypassing `services/shared.py` |
+| `services/ai/*` | No route, and not runnable as-is: these modules call an LLM `generate()` method that the current providers do not have |
 | `utils/metrics.py:track_request_metrics`, `HealthChecker.register_check` | Never called |
 
 ## 5. Data design
@@ -377,14 +377,14 @@ Database from `MONGO_DB_NAME`. The service creates **no indexes**. Id convention
 | State | Location | Lifetime |
 |---|---|---|
 | Upload/regeneration task status | `main.py:_upload_tasks` | Until reaped (3600 s after completion) or process restart |
-| Rate-limit timestamps per client key | `main.py:_rate_limiter` | Process lifetime; a key is pruned only when that key sends again |
+| Rate-limit timestamps per client key | `main.py:_rate_limiter` | Idle keys evicted by the cleanup sweep |
 | Agent sessions (Redis-down fallback) | `education_ai_agent.py:AGENT_SESSIONS` | Process lifetime, no TTL |
 | Metrics / health registry | `utils/metrics.py` globals | Process lifetime (empty in practice) |
 | Uploaded files | `/tmp/uploads/UUIDHEX_filename` | Deleted in the background task's `finally` |
 
 ## 6. API design
 
-Auth column: **key** = requires `x-api-key` (or `Authorization: Bearer`) equal to `AI_SERVICE_API_KEY`; **none** = exempt (`main.py:AUTH_SKIP_PATHS`). All error bodies use FastAPI's `detail` shape (§9.3). Model names refer to `utils/schema.py` unless marked `main.py`.
+Auth column: **key** = requires `x-api-key` (or `Authorization: Bearer`) equal to `AI_SERVICE_API_KEY`; **none** = exempt (`main.py:AUTH_SKIP_PATHS`). All error bodies use FastAPI's `detail` shape (§9.3). Model names refer to `utils/schema.py`.
 
 | Method | Path | Auth | Purpose | Request | Response | Main errors |
 |---|---|---|---|---|---|---|
@@ -406,9 +406,9 @@ Auth column: **key** = requires `x-api-key` (or `Authorization: Bearer`) equal t
 | GET | `/v1/ai-insights/subject` | key | Student subject insight | query `subject_id`, `user_id` | `insight: str` | 422; service errors come back as text inside `insight` with 200; 500 |
 | GET | `/v1/ai-insights/chapter` | key | Student chapter insight | query `chapter_id`, `user_id` | `insight: str` | 422; 500 (detail includes exception text) |
 | GET | `/v1/ai-insights/teacher/class` | key | Class-level insight | query `teacher_id`, `subject_id` | `insight`, `weak_topics[]`, `students_needing_help`, `total_students`, `unstarted_chapters[]` | 400 invalid id or no students, 500 |
-| POST | `/v1/ai-agent` | key | Teacher agent turn | `AgentRequest` (main.py) | `AgentResponse` (main.py) | 500; business failures are 200 with `success: false`, `error` |
+| POST | `/v1/ai-agent` | key | Teacher agent turn | `AgentRequest` | `AgentResponse` | 500; business failures are 200 with `success: false`, `error` |
 | POST | `/v1/ai-agent/stream` | key | Agent turn as SSE | `AgentRequest` | `text/event-stream` (§6.2) | errors sent as an SSE `error` event |
-| POST | `/v1/ai-agent/modify` | key | Re-run a generation with new params | `ModifyRequest` (main.py) | `AgentResponse` | 500; not-found / not-owner as `success: false` |
+| POST | `/v1/ai-agent/modify` | key | Re-run a generation with new params | `ModifyRequest` | `AgentResponse` | 500; not-found / not-owner as `success: false` |
 | GET | `/v1/ai-agent/history` | key | Teacher generation history | query `teacher_id`, `limit`=20, `offset`=0 | `success`, `generations[]` | 500 |
 | GET | `/v1/ai-agent/generation/{generation_id}` | key | One generation | path id | `success`, `generation` | 404, 500 |
 | GET | `/v1/ai-agent/classes` | key | Teacher classes/subjects | query `teacher_id` | `success`, `classes[class_id, class_name, subject_id, subject_name]` | 500 |
@@ -417,9 +417,9 @@ Auth column: **key** = requires `x-api-key` (or `Authorization: Bearer`) equal t
 | GET | `/v1/ai-agent/health` | key | Static agent health | — | `status`, `agent` | 401 |
 | POST | `/v1/conversations` | key | Create conversation | query `user_id`, `title`="New Chat" | `success`, `conversation` | 500 |
 | GET | `/v1/conversations` | key | List conversations | query `user_id`, `limit`=50 | `success`, `conversations[]` | 500 |
-| GET | `/v1/conversations/{conversation_id}/messages` | key | List messages (max 100) | path id, query `user_id` (not used for filtering) | `success`, `messages[]` | 500 |
-| POST | `/v1/conversations/{conversation_id}/messages` | key | Append message | query `user_id`, `role`, `content` | `success`, `message` | 500 |
-| DELETE | `/v1/conversations/{conversation_id}` | key | Delete conversation and messages | query `user_id` | `success` | 500 |
+| GET | `/v1/conversations/{conversation_id}/messages` | key | List messages (max 100) | path id, query `user_id` (owner) | `success`, `messages[]` | 404, 500 |
+| POST | `/v1/conversations/{conversation_id}/messages` | key | Append message | query `user_id`, `role`, `content` | `success`, `message` | 404, 500 |
+| DELETE | `/v1/conversations/{conversation_id}` | key | Delete conversation and messages | query `user_id` | `success` | 404, 500 |
 | POST | `/v1/teacher/create-quiz` | key | Legacy quiz (wraps agent) | `TeacherQuizRequest` | `TeacherQuizResponse` | 500 |
 | GET | `/v1/teacher/classes` | key | Legacy classes | query `teacher_id` | `success`, `classes[]` | 500 |
 | GET | `/v1/admin/llm/status` | key | Live provider/model, source (`database`/`env`), env default, recent switches, per-provider key-configured flags (never the key) | — | `LlmStatus` | — |
@@ -443,9 +443,9 @@ FastAPI built-ins `/docs`, `/redoc`, `/openapi.json` are auth-exempt.
 | `UploadStatusResponse` | `task_id`, `status` (`queued`, `processing`, `completed`, `failed`, `not_found`), `result`, `error` | — |
 | `QueryRequest` | `query`, `class_id`, `subject_id`, `chapter_ids: List[str]`, `stream: bool` | class/subject ids 24-hex; chapter ids unvalidated |
 | `SyncChapterTopicsRequest` | `chapter_id`, `class_id`, `subject_id`, `class_name` | ids 24-hex |
-| `AgentRequest` (main.py) | `teacher_id`, `prompt`, `responses: Optional[Dict]`, `session_id`, `class_id`, `subject_id`, `chapter_id` | none beyond types |
-| `AgentResponse` (main.py) | `success`, `needs_clarification`, `session_id`, `generation_id`, `ai_message`, `task_detected`, `topics_identified`, `clarification`, `content`, `metadata`, `error` | no `task_type` field |
-| `ModifyRequest` (main.py) | `teacher_id`, `generation_id`, optional `num_questions`, `difficulty`, `question_type`, `sections`, `duration_minutes` | clamped in the agent |
+| `AgentRequest` | `teacher_id`, `prompt`, `responses: Optional[Dict]`, `session_id`, `class_id`, `subject_id`, `chapter_id` | none beyond types |
+| `AgentResponse` | `success`, `needs_clarification`, `session_id`, `generation_id`, `ai_message`, `task_detected`, `topics_identified`, `clarification`, `content`, `metadata`, `error`, `reply_only`, `message_kind` | no `task_type` field |
+| `ModifyRequest` | `teacher_id`, `generation_id`, optional `num_questions`, `difficulty`, `question_type`, `sections`, `duration_minutes` | clamped in the agent |
 
 LLM structured-output schemas live in `utils/response_format.py`: `SummaryResponse` (`summary`, `topics[name, relevance, description]`, `importance_score`), `QuestionResponse` (all `QuestionItem` properties marked required, plus `topics: List[str]`, `extra: forbid`), `RagQueryResponse` (`answer`, `sources[chapter_ids, subject_id, class_id, source_files]`). They are wrapped as `ResponseSchema(type="json_schema", json_schema=JsonSchema(name, strict=True, schema))`.
 
@@ -590,7 +590,7 @@ sequenceDiagram
     participant QD as Qdrant
     participant LLM as LLM provider
     C->>API: POST /v1/query
-    API->>QS: query (runs on event loop)
+    API->>QS: query (worker thread)
     QS->>EMB: embed query (task_type query)
     QS->>QD: query_points, class and subject must, chapter_ids should, limit 5
     alt no hits
@@ -615,7 +615,7 @@ sequenceDiagram
     participant MG as MongoDB
     participant LLM as LLM provider
     BE->>API: GET /v1/ai-insights/chapter or subject or teacher/class
-    API->>INS: get_ai_insights_* (runs on event loop)
+    API->>INS: get_ai_insights_* (worker thread)
     INS->>MG: progress rows plus name lookups
     INS->>INS: aggregate per chapter, topic or student
     INS->>LLM: get_response (plain text, no schema)
@@ -642,14 +642,13 @@ sequenceDiagram
     participant QD as Qdrant
     participant LLM as LLM provider
     BE->>API: POST /v1/ai-agent (teacher_id, prompt, optional scope)
-    API->>AG: process (on event loop, or executor for /stream)
-    AG->>AG: reject empty or greeting-only prompts
+    API->>AG: process (worker thread)
+    AG->>AG: reply to empty, greeting or other non-request prompts and stop (no session)
     AG->>MG: teacherstudents by teacher_id, distinct class and subject pairs
     alt continuation with session_id
         AG->>RD: get agent_session, check owner
         AG->>AG: merge responses into stored intent parameters
     else fresh request
-        AG->>AG: not a request? reply and stop (no session)
         AG->>AG: resolve scope, class and subject checks from prompt text
         AG->>MG: chapters for scope (plus one Qdrant scroll per chapter)
         AG->>LLM: detect_intent (intent_detection schema)
@@ -670,7 +669,7 @@ sequenceDiagram
 
 Gating order inside `process` (`services/education_ai_agent.py`):
 
-1. Actionability (skipped on continuation).
+1. Actionability, including the non-request check (skipped on continuation).
 2. Teacher must have at least one `teacherstudents` pair.
 3. Session lookup and owner check, or on a fresh request:
    1. explicit `class_id` / `subject_id` must match an accessible pair (otherwise denied, never widened);
@@ -700,7 +699,7 @@ sequenceDiagram
     participant RAG as RAGSystem
     participant QD as Qdrant
     BE->>API: POST /v1/delete-document (class_id, chapter_id, subject_id)
-    API->>US: delete_document (runs on event loop)
+    API->>US: delete_document (worker thread)
     US->>RAG: delete_document(metadata)
     RAG->>RAG: build_filter, must match all three ids
     RAG->>QD: delete with FilterSelector (no retry)
@@ -731,7 +730,7 @@ sequenceDiagram
     RAG->>MG: topics_exist_semantic (match only, no insert)
     RAG->>QD: set_payload relevant_topic_keys per point
     C->>API: POST /v1/sync-chapter-topics
-    API->>TSS: sync_chapter_topics (on event loop)
+    API->>TSS: sync_chapter_topics (worker thread)
     TSS->>MG: skip if chaptertopics already exist
     TSS->>QD: paginated scroll (250)
     TSS->>MG: upsert topics by slug, upsert chaptertopics links
@@ -790,9 +789,9 @@ LLM providers (model and parameter values are code defaults; deployments may ove
 | `LLM_PROVIDER` | Module / client | Model env (code default) | Temperature / max tokens env (default) | Timeout | Structured output handling |
 |---|---|---|---|---|---|
 | `openrouter` | `llm/llm_open_router.py`, `requests.post` to `OPENROUTER_URL` | `OPEN_ROUTER_MODEL` (`openai/gpt-3.5-turbo`) | `OPEN_ROUTER_TEMPERATURE` (0.7) / `OPEN_ROUTER_MAX_TOKENS` (omitted if unset) | 120 s | `response_format` = `ResponseSchema.model_dump()`; content JSON-parsed with `utils/common.py:safe_str_to_json` |
-| `openai` | `llm/llm_open_ai.py`, OpenAI SDK | `OPENAI_MODEL` (`gpt-3.5-turbo`) | `OPENAI_TEMPERATURE` (0.7) / `OPENAI_MAX_TOKENS` (500) | SDK default | passes `response_schema.model_json_schema()` (class-level schema); returns raw text |
-| `gemini` | `llm/llm_gemini.py`, google-generativeai | `GEMINI_MODEL` (`gemini-2.0-flash-exp`) | `GEMINI_TEMPERATURE` (0.7) / `GEMINI_MAX_TOKENS` (2048) | SDK default | only sets `response_mime_type=application/json`; system and user prompts concatenated; returns raw text |
-| `anthropic` | `llm/llm_anthropic.py`, Anthropic SDK | `ANTHROPIC_MODEL` (`claude-sonnet-4-20250514`) | `ANTHROPIC_TEMPERATURE` (0.7) / `ANTHROPIC_MAX_TOKENS` (4096) | SDK default | forced tool call built from `json_schema.description`, a field `JsonSchema` does not define (§12) |
+| `openai` | `llm/llm_open_ai.py`, OpenAI SDK | `OPENAI_MODEL` (`gpt-3.5-turbo`) | `OPENAI_TEMPERATURE` (0.7) / `OPENAI_MAX_TOKENS` (500) | `OPENAI_TIMEOUT` (600 s) | passes `response_schema.model_json_schema()` (class-level schema); returns raw text |
+| `gemini` | `llm/llm_gemini.py`, google-generativeai | `GEMINI_MODEL` (`gemini-2.0-flash-exp`) | `GEMINI_TEMPERATURE` (0.7) / `GEMINI_MAX_TOKENS` (2048) | `GEMINI_TIMEOUT` (600 s) | only sets `response_mime_type=application/json`; system and user prompts concatenated; returns raw text |
+| `anthropic` | `llm/llm_anthropic.py`, Anthropic SDK | `ANTHROPIC_MODEL` (`claude-sonnet-4-20250514`) | `ANTHROPIC_TEMPERATURE` (0.7) / `ANTHROPIC_MAX_TOKENS` (4096) | `ANTHROPIC_TIMEOUT` (600 s) | forced tool call built from `json_schema.description`, a field `JsonSchema` does not define (§12) |
 
 Embedding providers (`utils/embedding.py`):
 
@@ -800,8 +799,8 @@ Embedding providers (`utils/embedding.py`):
 |---|---|---|---|---|---|
 | `ollama` | `POST OLLAMA_BASE_URL/api/embed`; on failure per-text `/api/embeddings` on 10 threads | `OLLAMA_EMBEDDING_MODEL` | whole list per request; each text truncated to 350 words | connect 10 s, read 180 s | ignored |
 | `external` | `POST EMBEDDING_API_URL`, body `inputs` | — | 32 texts per request | 60 s | ignored |
-| `openai` | OpenAI SDK `embeddings.create` (new client per call) | `OPENAI_EMBEDDING_MODEL` | whole list | SDK default | ignored |
-| `google` | Generative Language API `models/MODEL:embedContent`, key as query param | `GOOGLE_EMBEDDING_MODEL` | one HTTP call per text, sequential | 30 s | `RETRIEVAL_QUERY` for queries, `RETRIEVAL_DOCUMENT` otherwise |
+| `openai` | OpenAI SDK `embeddings.create` | `OPENAI_EMBEDDING_MODEL` | whole list | `OPENAI_TIMEOUT` (600 s) | ignored |
+| `google` | Generative Language API `models/MODEL:embedContent` | `GOOGLE_EMBEDDING_MODEL` | one HTTP call per text, up to 8 in parallel | 30 s | `RETRIEVAL_QUERY` for queries, `RETRIEVAL_DOCUMENT` otherwise |
 
 Query embedding uses `task_type="query"` (`db/qdrant_db.py:search_by_text`); everything else uses the `document` default. Changing provider or dimension without re-ingesting searches a mismatched vector space (`eval/README.md`).
 
@@ -820,9 +819,10 @@ How callers treat the bare-string error event:
 
 | Caller | Behaviour |
 |---|---|
-| `EducationAIAgent._extract_llm_response`, `LLMInsightsService` | Type-check the event, so they degrade to defaults or an empty string |
-| `RAGSystem.process_chunk` | Catches the resulting `AttributeError` and yields an empty summary |
-| `QueryService.query`, `GenerateQuestionService._llm_generate_questions_raw`, the final-summary calls in `RAGSystem.generate_summary_and_topics` and `_generate_single_summary` | Call `.get()` on the event and fail with `AttributeError` (HTTP 500, or a failed upload task) |
+| `EducationAIAgent`, `LLMInsightsService` | Type-check the event; the agent reports a generation failure, insights may come back empty |
+| `RAGSystem` chunk and final summaries | Skip the event; a final summary with nothing usable raises `RuntimeError`, so the upload task fails |
+| `QueryService.query`, `GenerateQuestionService` | Skip the event; the result is an empty answer or an empty question list |
+| `TopicSyncService` summary fallback | Calls `.get()` on the event and fails with `AttributeError` |
 
 ### 8.4 Token and cost controls
 
@@ -834,7 +834,7 @@ No tokenizer is used at runtime. Input size is bounded by character or word caps
 |---|---|
 | `utils/prompt.py:PromptService` | RAG system prompt; chunk / final summary, with and without topics; question generation (type, limit, distinct, difficulty, MCQ and fill-blank rules, language-chapter rules for English and Hindi); agent quiz / paper / assignment / notes / worksheet templates |
 | `services/education_ai_agent.py:detect_intent` | Inline intent-analysis context and JSON schema |
-| `services/education_ai_agent.py:_generate_with_llm` | Agent task prompt + textbook context sent as the **user** message under the final-summary system prompt (via `generate_summary(is_final=True)`) |
+| `services/education_ai_agent.py:_generate_with_llm` | Agent task prompt + textbook context sent as the user message under the agent system prompt |
 | `services/llm_insights.py` | Inline system and user prompts per insight type |
 | `main.py:ai_agent_stream` | Inline prompts for the streamed clarification and summary text |
 
@@ -849,7 +849,10 @@ No tokenizer is used at runtime. Input size is bounded by character or word caps
 | `AI_SERVICE_API_KEY` | Settings | Shared key expected in `x-api-key`; required in every deployed environment |
 | `DEBUG`, `LOG_LEVEL`, `ENVIRONMENT` | Settings | Debug forces DEBUG level and console rendering; log level; environment label on shipped logs |
 | `LOKI_URL`, `LOKI_USERNAME`, `LOKI_PASSWORD` | Settings | Grafana Loki shipping (no-op when URL unset) |
-| `SELF_API_URL` | os.getenv | Base URL the self keep-alive pings |
+| `RENDER_EXTERNAL_URL`, `SELF_API_URL` | os.getenv | Base URL the self keep-alive pings (the first one set wins) |
+| `OPENAI_TIMEOUT`, `GEMINI_TIMEOUT`, `ANTHROPIC_TIMEOUT` | os.getenv | SDK request timeouts in seconds (default 600) |
+| `MONGO_SERVER_SELECTION_TIMEOUT_MS`, `MONGO_CONNECT_TIMEOUT_MS`, `MONGO_SOCKET_TIMEOUT_MS` | os.getenv | MongoDB client timeouts (10000 / 10000 / 30000) |
+| `REDIS_CONNECT_TIMEOUT`, `REDIS_SOCKET_TIMEOUT` | os.getenv | Redis timeouts in seconds (5 / 30) |
 | `QDRANT_KEEPALIVE_SECONDS` | os.getenv | Interval of the Qdrant keep-alive `count` |
 | `BATCH_SIZE`, `MAX_WORKERS` | Settings | Ingestion embed/upsert batch size; summarization thread fan-out |
 | `LLM_PROVIDER` | os.getenv | **Default** provider; overridden by a choice saved from /admin → AI System (§8.1) |
@@ -879,7 +882,7 @@ No tokenizer is used at runtime. Input size is bounded by character or word caps
 ### 9.2 Authentication and authorization
 
 - `main.py:verify_api_key` is a global `Security` dependency built on `APIKeyHeader(name="x-api-key", auto_error=False)`, so Swagger shows an Authorize button. It accepts `x-api-key` or `Authorization: Bearer KEY` and compares with `secrets.compare_digest`; a mismatch returns 401 `Invalid or missing API key`.
-- `AI_SERVICE_API_KEY` must be set in every deployed environment; leaving it unset is only intended for local development.
+- `AI_SERVICE_API_KEY` must be set in every deployed environment: startup fails when it is unset and `ENVIRONMENT` is not `development`.
 - Health probes (`/ping`, `/health`, `/health/live`, `/health/ready`) are exempt from the key. `/` and `/metrics` are **not** exempt, even though the OpenAPI tag description says health routes need no key.
 - There is no end-user identity. The Backend is the only trusted caller and owns end-user authentication and authorization. Teacher content scope is data-driven: `teacherstudents` pairs are enforced inside Qdrant queries by `RAGSystem.search_scoped`, which fails closed.
 
@@ -907,7 +910,7 @@ Most handlers wrap work in `try/except Exception` and re-raise a generic 500. As
 
 ### 9.5 Concurrency, rate limiting, caching, memory
 
-- **Rate limiting** (`main.py:_check_rate_limit`): in-memory sliding window of 200 requests per 60 s per key. The key is the first `x-forwarded-for` entry, else the socket peer. Health paths are exempt. The limiter is per process and not shared.
+- **Rate limiting** (`main.py:_check_rate_limit`): in-memory sliding window of 200 requests per 60 s per key. The key is the client IP (the entry the trusted proxy appends to `x-forwarded-for`, else the socket peer); idle keys are evicted by the cleanup sweep. Health paths are exempt. The limiter is per process and not shared.
 - **Upload back-pressure**: `asyncio.Semaphore(5)` around ingestion and regeneration; excess tasks wait inside `asyncio.create_task`.
 - **Thread safety**: heavy singletons are built under an RLock. Feature-service getters are unlocked but are called from the event-loop thread. The task registry uses a `threading.Lock`; metrics counters have their own locks.
 - **Caching**: Qdrant client via `lru_cache`; `Settings` via `lru_cache`; topic embeddings cached in `topics.embedding` in Mongo. There is no response or embedding cache.
@@ -922,8 +925,8 @@ Most handlers wrap work in `try/except Exception` and re-raise a generic 500. As
 | `setup_loki_logging()` | startup | Attach Loki handler if configured | warning, non-fatal |
 | `get_mongo()` + `get_llm_service()` | startup | Warm the cheap singletons (Mongo connect + ping, live LLM: saved choice read once, else env default) | warning, non-fatal; a missing provider key re-raises on first use |
 | `_warm_heavy_singletons` | startup, background task | Builds `RAGSystem` (with `Embedding`, `QdrantDB`, `TopicSearch`) and the question service off the event loop, so the first `/v1/generate-questions` after a restart does not pay 10–30 s; never delays readiness | warning, non-fatal; the objects simply stay lazy. `WARM_HEAVY_SINGLETONS=false` turns it off |
-| `_cleanup_old_tasks` | every 300 s | Remove tasks completed more than 3600 s ago | exceptions caught per sweep so the loop survives |
-| `keep_alive` | every 120 s | `httpx` GET `SELF_API_URL/ping` to avoid free-tier sleep | warning per failure; pings `None/ping` if unset |
+| `_cleanup_old_tasks` | every 300 s | Remove tasks completed more than 3600 s ago and idle rate-limit keys | exceptions caught per sweep so the loop survives |
+| `keep_alive` | every 120 s | `httpx` GET `/ping` on `RENDER_EXTERNAL_URL`, else `SELF_API_URL`, to avoid free-tier sleep | warning per failure; disabled if neither is set |
 | `keep_alive_qdrant` | every `QDRANT_KEEPALIVE_SECONDS` (1800 s when blank, invalid or at most 0) | `get_qdrant()` then `count(collection, exact=False)` in a thread, to keep the Qdrant cluster from idling | warning per failure; interval parsed defensively |
 | shutdown | on stop | Cancel the three tasks; clients are not closed | — |
 
@@ -939,7 +942,7 @@ Most handlers wrap work in `try/except Exception` and re-raise a generic 500. As
 | `tests/unit/test_document_cleaning.py` | unit | Boilerplate/watermark removal, de-hyphenation, degree repair |
 | `tests/unit/test_rag_filter.py` | unit | A re-implementation of the filter-building logic (does not call `RAGSystem._build_filter`) |
 | `tests/unit/test_paper_questions.py` | unit | `services/paper_questions.py` static checks and dedupe for written paper questions: no LaTeX or figure references, printable characters only, marking schemes in half marks that add up, case parts 1+1+2, assertion-reason labels and options, fingerprint dedupe — no LLM calls |
-| `tests/unit/test_question_context.py`, `test_question_overshoot.py`, `test_question_prompt.py`, `test_option_letters.py` | unit | Question-generation context trimming, first-round over-asking, maths notation rules in the prompt, option-letter stripping |
+| `tests/unit/test_question_context.py`, `test_question_overshoot.py`, `test_question_prompt.py`, `test_option_letters.py`, `test_generate_question_robustness.py` | unit | Question-generation context trimming, first-round over-asking, maths notation rules in the prompt, option-letter stripping |
 | `tests/unit/test_insight_prompts.py`, `test_warmup.py`, `test_rag_payload_batching.py` | unit | Second-person student insight prompts, background warm-up switch, grouped topic payload writes |
 | `tests/test_active_llm.py`, `test_feature_llm.py`, `test_llm_admin.py` | service | Live model switching, model per feature, admin test / activate / reset logic |
 | `tests/test_teacher_agent.py` | service | Agent access control with `MagicMock` deps: id validation, scope resolution, gating, expired sessions, `search_scoped` OR-of-ANDs and fail-closed |
@@ -949,7 +952,7 @@ Most handlers wrap work in `try/except Exception` and re-raise a generic 500. As
 | `tests/test_progress.py` | manual script | No `test_` functions; needs live Mongo + OpenRouter |
 | `scripts/smoke_async_upload.py` | manual script | Upload/poll against a local server; outside `tests/` |
 
-Run locally with `pytest tests/ -v`, lint with `ruff check .`, and type-check with `mypy . --ignore-missing-imports`. CI (`.github/workflows/code-review.yml`, on PRs and pushes to `main`, Python 3.11) runs ruff, then mypy (non-blocking via `|| true`), then pytest.
+Run locally with `pytest tests/ -v`, lint with `ruff check .`, and type-check with `mypy . --ignore-missing-imports`. CI (`.github/workflows/code-review.yml`, on PRs and pushes to `main`, Python 3.11) runs ruff for real bugs (blocking), a full ruff style report (non-blocking), mypy (non-blocking via `|| true`), then pytest.
 
 **Evaluation harness** (`eval/`, offline; deps in `eval/requirements-eval.txt`, deliberately excluded from `requirements.txt`):
 
@@ -961,44 +964,43 @@ Run locally with `pytest tests/ -v`, lint with `ruff check .`, and type-check wi
 
 ## 12. Design constraints and known limitations
 
-Technical facts from the code at `e6043c7`, re-checked against `5f143a1` (items since fixed have been removed):
+Technical facts from the code at `e6043c7`, re-checked against `d10146b` (items since fixed have been removed):
 
 **Deployment and runtime**
 
 1. **Single-process assumption.** Task status (`_upload_tasks`), rate-limit windows, the Redis-down session fallback, metrics and the live LLM choice are process-local (another instance would only pick up a switch on restart). A restart loses all task state (`not_found`), and multiple uvicorn workers would break status polling and rate limits.
-2. **Event-loop blocking.** Most routes call synchronous services directly (§2), so one long LLM call in `/v1/ai-agent`, `/v1/query` or an insights route stalls all concurrent requests. Streaming token loops are also synchronous inside the async generator.
-3. **Rate limiter.** In-memory and per process, keyed on client IP. Server-to-server traffic from the Backend therefore shares one bucket unless the Backend forwards client IPs (not verified).
-4. **Auth.** `/` and `/metrics` require the key despite being "health" routes.
-5. **Health and metrics are hollow.** No health checks are registered and no metrics are recorded (§9.4).
-6. **Keep-alive side effects.** `keep_alive` logs a warning every 120 s when `SELF_API_URL` is unset. The Qdrant keep-alive initializes Qdrant/Embedding singletons at its first tick.
+2. **Rate limiter.** In-memory and per process, keyed on client IP. Server-to-server traffic from the Backend therefore shares one bucket unless the Backend forwards client IPs (not verified).
+3. **Auth.** `/` and `/metrics` require the key despite being "health" routes.
+4. **Health and metrics are hollow.** No health checks are registered and no metrics are recorded (§9.4).
+5. **Keep-alive side effects.** The Qdrant keep-alive initializes Qdrant/Embedding singletons at its first tick.
 
 **Data access and ownership**
 
-7. **Trusted identities.** `teacher_id` / `user_id` are taken from the Backend as the trusted caller; the service does not re-verify end-user identity.
-8. **Re-upload is a no-op.** An already-indexed chapter returns `is_reuploaded: true` with old topics and summary; re-ingestion requires `delete-document` first.
-9. **Regeneration.** Reads at most 2000 chunks in one scroll page. It never inserts new Mongo topics, because `topics_exist_semantic` only matches existing ones — despite the route docstring saying topics are saved to MongoDB.
-10. **N+1 lookups.** `EducationAIAgent.get_chapters_for_scope` issues one Qdrant scroll and up to two Mongo lookups per chapter, and runs up to twice per agent request (chapter match + clarification options).
+6. **Trusted identities.** `teacher_id` / `user_id` are taken from the Backend as the trusted caller; the service does not re-verify end-user identity.
+7. **Re-upload is a no-op.** An already-indexed chapter returns `is_reuploaded: true` with old topics and summary; re-ingestion requires `delete-document` first.
+8. **Regeneration.** Reads at most 2000 chunks in one scroll page. It never inserts new Mongo topics, because `topics_exist_semantic` only matches existing ones — despite the route docstring saying topics are saved to MongoDB.
+9. **N+1 lookups.** `EducationAIAgent.get_chapters_for_scope` issues one Qdrant scroll per chapter, and runs up to twice per agent request (chapter match + clarification options).
 
 **Validation and response shapes**
 
-11. **Unpollable results.** `GET /v1/upload-status/{id}` builds `DocumentUploadResponse` from the stored result. A completed `regenerate-topics` task (result keys `chunks_processed`, `topics_extracted`, `collection`) and an upload whose loader returned `success: false` ("No text loaded") both fail validation, so polling them returns HTTP 500.
-12. **Agent response shape.** `AgentResponse` has no `task_type` field, so `/v1/ai-agent` drops it (the SSE `result` event keeps it). Legacy `/v1/teacher/create-quiz` always returns `questions: []` because the agent nests questions under `content.questions`.
+10. **Unpollable results.** `GET /v1/upload-status/{id}` builds `DocumentUploadResponse` from the stored result. A completed `regenerate-topics` task (result keys `chunks_processed`, `topics_extracted`, `collection`) and an upload whose loader returned `success: false` ("No text loaded") both fail validation, so polling them returns HTTP 500.
+11. **Agent response shape.** `AgentResponse` has no `task_type` field, so `/v1/ai-agent` drops it (the SSE `result` event keeps it). Legacy `/v1/teacher/create-quiz` always returns `questions: []` because the agent nests questions under `content.questions`.
 
 **LLM and embedding layer**
 
-13. **Provider structured-output inconsistency.** Only the OpenRouter provider parses JSON for callers. `QueryService`, `GenerateQuestionService` and parts of `RAGSystem` assume dict responses. The Anthropic provider reads `response_schema.json_schema.description`, which `utils/response_format.py:JsonSchema` does not define, so structured calls error inside the provider (read from code; not runtime-tested).
-14. **No LLM retries or fallback.** Explicit timeout only on OpenRouter (120 s). Error events are bare strings (§8.3).
-15. **Config sharp edges.**
+12. **Provider structured-output inconsistency.** Only the OpenRouter provider parses JSON for callers. `QueryService`, `GenerateQuestionService` and parts of `RAGSystem` assume dict responses. The Anthropic provider reads `response_schema.json_schema.description`, which `utils/response_format.py:JsonSchema` does not define, so structured calls error inside the provider (read from code; not runtime-tested).
+13. **No LLM retries or fallback.** Error events are bare strings (§8.3).
+14. **Config sharp edges.**
     - `MONGO_TOPIC_COLLECTION` unset makes `TopicSearch.__init__` call `get_collection(None)`, which raises `TypeError` on pymongo 4.x, so RAG initialization fails.
     - When `QDRANT_VECTOR_SIZE` is unset, `Settings` (384, used for the collection) and `Embedding` (768, used for padding) disagree.
     - `REDIS_DB` is ignored.
 
 **Storage, dependencies and dead code**
 
-16. **Payload overhead.** The full chapter summary is duplicated on every chunk, and `source_file` carries the temp-file UUID prefix.
-17. **Indexes.** Payload indexes are (re)requested by four service constructors, without retry. No MongoDB indexes are managed by the service.
-18. **Dependency drift.** `pypdf` is used but undeclared; `rapidfuzz` and `sse-starlette` are declared but unused; only FastAPI is pinned.
-19. **Dead or stale code.**
+15. **Payload overhead.** The full chapter summary is duplicated on every chunk, and `source_file` carries the temp-file UUID prefix.
+16. **Indexes.** Payload indexes are (re)requested by four service constructors, without retry. No MongoDB indexes are managed by the service.
+17. **Dependency drift.** `pypdf` is used but undeclared; `rapidfuzz` and `sse-starlette` are declared but unused; only FastAPI is pinned.
+18. **Dead or stale code.**
     - `services/ai/*` is unwired.
     - `QueryRequest.stream` is required but ignored.
     - The `/` handler lists non-existent endpoints.

@@ -45,7 +45,7 @@ const { register, handleSubmit, formState: { errors }, watch } = useForm({
 });
 const password = watch('password', '');
 
-<input
+<Input
   type={showPassword ? 'text' : 'password'}
   autoComplete="new-password"
   {...register('password', {
@@ -86,26 +86,17 @@ No form passes a `mode` option, so React Hook Form's defaults apply: fields are 
 
 ### Field errors
 
-The message goes directly under the field, and the field's border turns red. Colors come from CSS variables (`var(--danger)`), not Tailwind color classes, so dark mode works. From `Signup.jsx` (styles trimmed):
+The message goes directly under the field, and the field's border turns red. The shared `Field` component does both: give it the React Hook Form error object, and the control inside picks up the invalid state. Colors come from theme variables, so every theme works. From `Signup.jsx`:
 
 ```jsx
-const inputStyle = (hasError) => ({
-  border: `1.5px solid ${hasError ? 'var(--danger)' : 'var(--border-color)'}`,
-  // ...
-});
-
-<input
-  type="text"
-  autoComplete="name"
-  {...register('name', { required: 'Full name is required' })}
-  style={inputStyle(errors.name)}
-/>
-{errors.name && (
-  <p style={{ fontSize: 12, color: 'var(--danger)', marginTop: 4 }}>{errors.name.message}</p>
-)}
+<Field label="YOUR NAME" error={errors.name}>
+  <Input
+    type="text"
+    autoComplete="name"
+    {...register('name', { required: 'Full name is required' })}
+  />
+</Field>
 ```
-
-Admin forms do the same with `<span className="text-xs" style={{ color: 'var(--danger)' }}>`.
 
 ### Form-level errors
 
@@ -336,7 +327,7 @@ Use the shared controls instead of the native elements. Their props are listed i
 | `<input type="range">` | `src/components/ui/RangeSlider.jsx` |
 | `window.confirm()` | `src/components/common/ConfirmDialog.jsx` |
 
-To pick a date and time, `QuizForm.jsx` puts `DatePicker` next to a list of times in 30-minute steps. It joins them when the form is submitted: ``new Date(`${deadlineDate}T${deadlineTime}`).toISOString()``. The time list is still a native `<select>`.
+To pick a date and time, `QuizForm.jsx` puts `DatePicker` next to a `Dropdown` of times in 30-minute steps. It joins them when the form is submitted: ``new Date(`${deadlineDate}T${deadlineTime}`).toISOString()``.
 
 ---
 

@@ -26,7 +26,7 @@ A comprehensive guide to understanding the **AskAide AI Backend** -- its tech st
 
 | Layer | Technology | What it does |
 |-------|-----------|-------------|
-| **Runtime** | Node.js 22 (the version used in development; the repo pins no version) | JavaScript engine/server runtime |
+| **Runtime** | Node.js 22 (the version CI uses; `package.json` pins none) | JavaScript engine/server runtime |
 | **Framework** | Express 4 | Web framework for REST APIs |
 | **Database** | MongoDB | NoSQL document database |
 | **ODM** | Mongoose 8 | Object-Document Mapper for MongoDB |
@@ -36,7 +36,7 @@ A comprehensive guide to understanding the **AskAide AI Backend** -- its tech st
 | **Security** | Helmet + express-rate-limit | HTTP security headers & rate limiting |
 | **Documentation** | Swagger (swagger-jsdoc + swagger-ui-express) | API documentation |
 | **PDF Generation** | Puppeteer-core + @sparticuz/chromium | Headless browser PDF generation |
-| **Email** | Nodemailer | Sending transactional emails |
+| **Email** | Brevo HTTP API (SendGrid fallback) | Sending transactional emails |
 | **Cron Jobs** | node-cron | Scheduled background tasks |
 | **Compression** | compression | Gzip response compression |
 | **Testing** | Jest (ESM) | Unit testing framework |
@@ -99,7 +99,7 @@ Backend/
     - progress/
     - quiz/
     - teacher/
-    - ... (27 total modules)
+    - ... (28 modules in total)
   - shared/                       # Shared utilities, middleware, models
     - middleware/
       - auth.js                 # JWT auth, role guards
@@ -163,7 +163,7 @@ Winston is a multi-transport logging library. The project logs to files with dai
 - Log levels (error, warn, info, debug, etc.)
 - Transports (console, file, remote)
 - Daily log rotation with `winston-daily-rotate-file`
-- Structured/contextual logging with `winston` + `structlog`
+- Structured/contextual logging with metadata objects
 
 ### Puppeteer & Chrome Headless
 Used for PDF generation. Puppeteer controls a headless Chrome/Chromium browser to render HTML as a PDF.
@@ -186,7 +186,7 @@ All API endpoints return a consistent JSON structure:
   "data": { ... }
 }
 ```
-Errors include a `message` and an `error` field.
+Errors include a `message` and, for most errors, a `code` (some include an `error` field).
 
 ### Pagination
 List endpoints often support `page` and `limit` query parameters for pagination.

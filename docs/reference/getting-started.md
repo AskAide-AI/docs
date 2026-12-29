@@ -27,13 +27,13 @@ This guide walks you through setting up the full AskAide AI stack locally: a Rea
 
 | Requirement | Minimum Version | Purpose |
 |---|---|---|
-| **Node.js** | 18+ (LTS recommended) | Frontend & Backend |
+| **Node.js** | 20+ (CI uses 22) | Frontend & Backend |
 | **npm** | 9+ | Package management |
 | **Python** | 3.10+ | AI Service |
 | **pip** | 22+ | Python packages |
 | **MongoDB** | 6.0+ | Primary database |
 | **Qdrant** | 1.7+ | Vector database for RAG |
-| **Redis** | 7.0+ | Caching / pub-sub |
+| **Redis** | 7.0+ | Optional: caching; both services run without it |
 
 Optional but useful:
 
@@ -43,7 +43,7 @@ Optional but useful:
 Check your versions:
 
 ```bash
-node --version      # should be v18+
+node --version      # should be v20+
 python3 --version   # should be 3.10+
 mongod --version    # should be 6.0+
 redis-cli --version # should be 7.0+
@@ -136,11 +136,11 @@ redis-cli ping    # should return PONG
 
 ```bash
 cd /path/to/AskAideAI
-cd Backend
+cd backend
 npm install
 ```
 
-Create `Backend/.env`:
+Create `backend/.env`:
 
 ```env
 PORT=4000
@@ -179,7 +179,7 @@ Start the backend:
 npm run dev
 ```
 
-The server starts on **http://localhost:4000**. The Swagger docs are available at `http://localhost:4000/api-docs`.
+The server starts on **http://localhost:4000**. The Swagger docs are available at `http://localhost:4000/api-docs` (only when `NODE_ENV=development`).
 
 ---
 
@@ -200,6 +200,9 @@ pip install -r requirements.txt
 Create `ai-service/.env`:
 
 ```env
+# --- Shared key with the Backend (same value on both sides) ---
+AI_SERVICE_API_KEY=your_shared_ai_key
+
 # --- LLM Provider ---
 # Default provider (switchable live from /admin → AI System): openrouter, openai, gemini, anthropic
 LLM_PROVIDER=openrouter
@@ -207,7 +210,6 @@ LLM_PROVIDER=openrouter
 # --- Embedding ---
 # Comma-separated fallback chain. Options: ollama, external, openai, google
 EMBEDDING_PROVIDERS=ollama
-EMBEDDING_PROVIDER=ollama
 QDRANT_VECTOR_SIZE=1024
 
 # --- Qdrant ---
@@ -217,7 +219,6 @@ QDRANT_API_KEY=
 QDRANT_COLLECTION_NAME=ai-service
 QDRANT_CHUNK_SIZE=150
 QDRANT_CHUNK_OVERLAP=25
-QDRANT_MODEL_NAME=all-MiniLM-L6-v2
 
 # --- MongoDB ---
 MONGO_URI=mongodb://admin:password@localhost:27017
@@ -297,7 +298,7 @@ The app opens at **http://localhost:5173**.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `PORT` | Yes | `4000` | Express server port |
+| `PORT` | No | `4000` | Express server port |
 | `DATABASE_URL` | Yes | — | MongoDB connection string |
 | `JWT_SECRET` | Yes | — | Secret for signing JWTs |
 | `AI_ENDPOINT` | Yes | — | Base URL of the AI service |
@@ -314,12 +315,19 @@ The app opens at **http://localhost:5173**.
 | `REDIS_URL` | No | — | Redis connection string for the AI insight cache and daily AI-limit counters. Without it the Backend keeps them in process memory |
 | `AI_INSIGHTS_DAILY_LIMIT`, `AI_TEACHER_INSIGHTS_DAILY_LIMIT`, `AI_AGENT_DAILY_LIMIT` | No | `20`, `30`, `40` | Daily AI limits per user (student insights, teacher class insights, teacher assistant). They reset at midnight IST |
 | `COOKIE_SAMESITE`, `COOKIE_DOMAIN`, `COOKIE_SECURE` | No | `lax`, unset, on in production | Settings for the httpOnly auth cookies (`aa_at`, `aa_rt`) the Backend sets at login |
+| `CORS_ORIGINS` | No | — | Extra comma-separated browser origins allowed to call the API (`FRONTEND_URL` is always allowed) |
+| `BACKEND_URL` | No | — | The Backend's own public URL, used in unsubscribe links |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | No | — | Web push (phone alerts). Unset keeps push off; the in-app bell still works |
+| `PAYMENT_GATEWAY`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `BOARD_SPRINT_ON_SALE` | No | — | Board Sprint checkout. Not needed for local development; see `backend/.env.example` |
 
 ### AI Service (.env)
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `LLM_PROVIDER` | Yes | — | **Default** LLM: `openrouter`, `openai`, `gemini`, or `anthropic`. A SuperAdmin can switch the live provider/model from /admin → AI System without a restart; this value is used whenever no choice is saved |
+| `AI_SERVICE_API_KEY` | Yes outside development | — | Shared key; must match the Backend's |
+| `OPEN_ROUTER_MODEL`, `OPENAI_MODEL`, `GEMINI_MODEL`, `ANTHROPIC_MODEL` | No | per provider | Default model for each provider |
+| `OPENROUTER_URL` | With OpenRouter | — | OpenRouter chat completions URL |
 | `LLM_TEST_TIMEOUT` | No | `90` | Cap in seconds for the AI System model test / activate checks |
 | `LLM_SETTINGS_SCOPE` | No | per deployment | Scope of the saved LLM choice (defaults to the deployment's service ID, else `local-<ENVIRONMENT>`), so local dev never changes a deployed service's model |
 | `EMBEDDING_PROVIDERS` | No | `ollama,google` | Comma-separated chain tried in order: `ollama`, `external`, `openai`, `google` |
@@ -370,7 +378,7 @@ uvicorn main:app --reload --port 8000
 ### Terminal 3 — Backend
 
 ```bash
-cd /path/to/AskAideAI/Backend
+cd /path/to/AskAideAI/backend
 npm run dev
 ```
 
@@ -397,9 +405,9 @@ curl http://localhost:8000/health  # AI Service health
 
 1. **Open the app** — http://localhost:5173 should load the login / landing page.
 
-2. **Register a new account** — fill out the sign-up form. You should receive a confirmation email (if mail is configured), or the account is created immediately.
+2. **Register a new account** — fill out the sign-up form. The account is created and signed in immediately; if mail is configured you also receive a confirm-your-email link.
 
-3. **Log in** — use the credentials you just created. You should be redirected to the student or teacher dashboard depending on your role.
+3. **Log in** — sign out, then sign in with the credentials you just created. You should land on the page for your role (student or teacher).
 
 4. **Check Backend logs** — the terminal running `npm run dev` should show request logs without errors.
 
@@ -438,7 +446,7 @@ npm install
 
 - Make sure MongoDB is running: `mongosh --eval "db.runCommand({ping:1})"`
 - If using Docker: `docker compose up -d mongodb`
-- Check `DATABASE_URL` in `Backend/.env` — ensure the port and auth source are correct
+- Check `DATABASE_URL` in `backend/.env` — ensure the port and auth source are correct
 
 ### Qdrant connection errors (AI Service)
 
@@ -456,7 +464,7 @@ npm install
 
 - Confirm `VITE_API_URL` in `frontend/.env` points to the backend: `http://localhost:4000/api/v1`
 - Restart the Vite dev server after changing `.env` — Vite does not hot-reload env files
-- Check the browser console for CORS errors — the backend only answers origins on its explicit allowlist (`index.js`); `http://localhost:5173` is on it for development
+- Check the browser console for CORS errors — the backend only answers origins on its allowlist (`FRONTEND_URL` and `CORS_ORIGINS`; `http://localhost:5173` is added outside production)
 
 ### Port already in use
 
@@ -477,7 +485,7 @@ pip install -r requirements.txt
 
 ### "VITE_API_URL is not defined" in the frontend
 
-- Make sure the file is named `.env` (not `.env.local` or `.env.bak`)
+- Make sure the file is `frontend/.env` or `frontend/.env.local` (not, for example, `.env.bak`)
 - Restart the dev server after creating the `.env` file
 
 ---
@@ -538,4 +546,4 @@ The frontend never talks to the AI service directly. All AI calls are proxied th
 
 ---
 
-For questions or issues, check the `AGENTS.md` file at each repository's root — it carries that repo's working instructions — or open an issue at the repository.
+For questions or issues, check each repository's README, or open an issue at the repository.

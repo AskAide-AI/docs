@@ -7,7 +7,7 @@ sidebar_position: 170
 # API Integration
 
 > How the frontend connects to backend APIs.
-> Last Updated: October 10, 2026
+> Last Updated: December 29, 2026
 
 ---
 
@@ -26,7 +26,7 @@ sidebar_position: 170
 
 > There is no `src/services/` layer. All API code lives in `src/api/`: one axios instance, endpoint constants, and one operation module per domain, barrel-exported from `src/api/index.js`.
 
-**Available API modules (20):**
+**Available API modules (21):**
 - `src/api/auth.api.js` — Login, signup (email and Google), logout, password reset, profile picture (Redux thunks)
 - `src/api/study.api.js` — Study config, questions, sessions, answers, progress, streaks, badges
 - `src/api/quiz.api.js` — Quizzes (teacher and student)
@@ -43,27 +43,23 @@ sidebar_position: 170
 - `src/api/notification.api.js` — Notification bell
 - `src/api/schoolOps.api.js` — School Ops (fees, attendance, timetable, gradebook, TC, notices, parent logins, import) and the demo school (SuperAdmin status and rebuild)
 - `src/api/stats.api.js` — Public Stats
-- `src/api/profile.api.js` — Public profile, name edit, email change
+- `src/api/boardSprint.api.js` — Board Sprint (papers, orders, payments, pay links)
+- `src/api/profile.api.js` — Public profile, study class, name edit, email change
 - `src/api/feedback.api.js`, `src/api/suggestion.api.js`, `src/api/behavioral.api.js` — Feedback
 
 ```javascript
-// src/api/axios.js (trimmed)
+// src/api/axios.js (trimmed; COOKIE_AUTH and bearerFrom come from authMode.js)
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL,
   headers: { 'Content-Type': 'application/json' },
   timeout: 30000, // 30 second timeout
+  withCredentials: COOKIE_AUTH,
 });
 
 // Request interceptor - add auth token
 api.interceptors.request.use((config) => {
-  const tokenString = localStorage.getItem('token');
-  if (tokenString) {
-    try {
-      config.headers.Authorization = `Bearer ${JSON.parse(tokenString)}`;
-    } catch {
-      config.headers.Authorization = `Bearer ${tokenString}`;
-    }
-  }
+  const token = bearerFrom(readStored('token')); // null in cookie mode
+  if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
@@ -113,8 +109,9 @@ Calls axios can't make (the teacher AI stream, PDF downloads) use `authorizedFet
 |--------|----------|-------------|
 | Auth | `/authenticate/login` | User login |
 | Auth | `/authenticate/signup` | User registration |
-| Auth | `/authenticate/sendotp` | Send OTP for login |
-| Auth | `/authenticate/verify-email` | Verify OTP and login |
+| Auth | `/authenticate/verify-email-link` | Confirm the address from the signup email |
+| Auth | `/authenticate/resend-verification` | Send the confirmation email again |
+| Auth | `/authenticate/reset-password-token`, `/authenticate/reset-password` | Password reset |
 | Auth | `/authenticate/google` | Google sign-in / sign-up (`accountType: 'Teacher'` on the teacher sign-up) |
 | Auth | `/authenticate/refresh` | Refresh the access token |
 | Auth | `/authenticate/logout` | Log out (revokes the refresh token) |
@@ -127,7 +124,6 @@ Calls axios can't make (the teacher AI stream, PDF downloads) use `authorizedFet
 | Profile | `/profile/display-picture` | Upload (PUT) or remove (DELETE) profile photo |
 | Profile | `/profile/public/:userId` | Public student profile, no login needed; includes a student's streak and stats |
 | Content | `/study/configuration` | Get classes with subjects |
-| Content | `/topics/class/:classId/subject/:subjectId` | Get topics for class/subject |
 | Content | `/chapters/class/:classId/subject/:subjectId` | Get chapters for class/subject |
 | Content | `/chapters/check-rag-status` | Check AI RAG status |
 | Questions | `/questions/batch/chapter/:chapterId/type/:type/difficulty/:difficulty/session/:sessionId` | Get question batch |
@@ -152,10 +148,10 @@ Calls axios can't make (the teacher AI stream, PDF downloads) use `authorizedFet
 | Quiz | `/quiz/attempt/:attemptId/submit` | Submit quiz |
 | Quiz | `/quiz/attempt/:attemptId/result` | Get attempt result |
 | Quiz | `/quiz/student/history` | Quiz history |
-| Admin | `/schools` | School CRUD |
-| Admin | `/teachers` | Teacher management |
-| Admin | `/teachers/bulk` | Bulk teacher creation |
-| Admin | `/students` | Student management |
+| Admin | `/school` | List, create and update schools |
+| Admin | `/teacher`, `/teacher/get-all` | Teacher management (the create call takes a list) |
+| Admin | `/student/create`, `/student/get-all`, `/student/:id` | Student management |
+| Admin | `/principals` | Principal management |
 | Admin | `/sections` | Section management |
 | Admin | `/chapters/create-with-pdf` | Chapter PDF upload |
 | Admin | `/chapters` | Chapter management |
@@ -178,7 +174,7 @@ Calls axios can't make (the teacher AI stream, PDF downloads) use `authorizedFet
 | AI Assistant | `/ai-assistant/stream` | Streamed content |
 | Parent Dashboard | `/parent-dashboard/children` | Get linked children |
 | Parent Dashboard | `/parent-dashboard/child/:studentId/overview` | Child overview |
-| Parent Dashboard | `/parent-students/links` | Parent-student links |
+| Parent Dashboard | `/parent-students` | Parent-student links |
 | Streaks | `/streaks/:userId` | Get streak info. Like every route keyed by `:userId`, it serves only the signed-in user (`403 NOT_YOUR_DATA` otherwise) |
 | Streaks | `/streaks/:userId/use-freeze` | Use streak freeze |
 | Daily Challenge | `/daily-challenge/:userId` | Get today's challenge |
@@ -209,11 +205,7 @@ Calls axios can't make (the teacher AI stream, PDF downloads) use `authorizedFet
 | Notifications | `/notifications/read` | Mark read: `{ ids }` or `{ all: true }` |
 | Stats | `/stats/public` | Public platform stats |
 | Leaderboard | `/leaderboard` | Global leaderboard |
-| Leaderboard | `/leaderboard/class/:classId` | Class leaderboard |
 | Question Paper | `/question-paper/history` | Get generation history |
-| Question Paper | `/question-paper/:paperId/preview` | Get paper preview |
-| Question Paper | `/question-paper/:paperId` | Delete paper |
-| Question Paper | `/question-paper/:paperId/pdf` | Download paper PDF |
 
 ---
 
@@ -222,52 +214,17 @@ Calls axios can't make (the teacher AI stream, PDF downloads) use `authorizedFet
 ### Auth Service
 **File:** `/src/api/auth.api.js`
 
-The Auth API uses Redux Thunks to handle authentication state and side effects.
+The Auth API uses Redux thunks to handle authentication state and side effects. Signing up stores the returned tokens and signs the user in.
 
 ```javascript
-import api from './axios';
-import { setLoading, setToken } from '../store/slices/authSlice';
-import { ENDPOINTS } from './endpoints';
-import toast from 'react-hot-toast';
-
-/**
- * Sign up a new user
- */
-export function signUp(accountType, userName, email, password, confirmPassword, navigate, name) {
-    return async (dispatch) => {
-        const toastId = toast.loading('Processing...');
-        dispatch(setLoading(true));
-        try {
-            const response = await api.post(ENDPOINTS.AUTH.SIGNUP, {
-                userName, email, password, confirmPassword, accountType, name,
-            });
-
-            if (!response.data.success) {
-                throw new Error(response.data.message);
-            }
-
-            toast.success('Signup successful');
-            navigate('/login');
-        } catch (e) {
-            console.error('SIGNUP API ERROR', e);
-            const errorMessage = e.response?.data?.message || e.message || 'Signup failed';
-            toast.error(errorMessage);
-            throw new Error(errorMessage); // Propagate error for UI handling
-        } finally {
-            dispatch(setLoading(false));
-            toast.dismiss(toastId);
-        }
-    };
-}
-
-/**
- * Log in an existing user
- */
-export function login(userName, password, navigate, setLoginError) {
-    return async (dispatch) => {
-        // ... implementation
-    };
-}
+// Signatures (bodies omitted)
+signUp(accountType, userName, email, password, confirmPassword, navigate, name, referralCode)
+login(userName, password, navigate, redirectTo)        // redirectTo: path or (user) => path
+loginWithGoogle(idToken, navigate, redirectTo, { accountType })
+logout(navigate)
+getPasswordResetToken(email)
+resetPassword(password, confirmPassword, token, navigate)
+fetchUserDetails()
 ```
 
 ---
@@ -309,43 +266,19 @@ export const studyApi = {
 ---
 
 ### Admin Service
-**File:** `/src/api/admin.api.js`
+**File:** `/src/api/admin.api.js` (abridged)
 
 ```javascript
-import api from './axios';
-
-export const adminService = {
-  // Schools
-  getSchools: async () => api.get('/school'),
-  createSchool: async (data) => api.post('/school', data),
-  updateSchool: async (id, data) => api.put(`/school/${id}`, data),
-  deleteSchool: async (id) => api.delete(`/school/${id}`),
-  
-  // Teachers
-  getTeachers: async (params) => api.get('/teacher', { params }),
-  createTeacher: async (data) => api.post('/teacher', data),
-  bulkCreateTeachers: async (data) => api.post('/teacher/bulk', data),
-  
-  // Students
-  getStudents: async (params) => api.get('/student', { params }),
-  createStudent: async (data) => api.post('/student', data),
-  bulkCreateStudents: async (data) => api.post('/student/bulk', data),
-  
-  // Sections
-  getSections: async (params) => api.get('/section', { params }),
-  createSection: async (data) => api.post('/section', data),
-  updateSection: async (id, data) => api.put(`/section/${id}`, data),
-  deleteSection: async (id) => api.delete(`/section/${id}`),
-  
-  // Chapters
-  uploadChapterPDF: async (formData) => {
-    return api.post('/chapters/create-with-pdf', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-  },
-  getChaptersWithTopics: async () => api.get('/chapters/with-topics'),
+export const adminApi = {
+  getSchools, createSchool, updateSchool,             // /school
+  getTeachers, createTeacher, updateTeacher, deleteTeacher,   // /teacher
+  createStudent, getStudents, updateStudent, deleteStudent,   // /student
+  // also: principals, teacher-student links, classes, subjects, sections,
+  // metrics, AI System, feedback, campaigns and announcements
 };
 ```
+
+Chapter PDF upload is `studyApi.createChapter(formData)` (`POST /chapters/create-with-pdf`).
 
 ---
 
@@ -394,8 +327,6 @@ The file reuses the shared axios instance from `./axios.js` (auth is handled by 
 ```javascript
 import api from './axios';
 import { ENDPOINTS } from './endpoints';
-
-const BASE_URL = import.meta.env.VITE_API_URL;
 
 export const questionPaperApi = {
     // Generate paper (Teacher)
@@ -466,36 +397,14 @@ export const questionPaperApi = {
 
 ### In Components
 ```jsx
-import { authService } from '@/api/auth.api';
-import { studyService } from '@/api/study.api';
+import { login } from '../api/auth.api';
+import { studyApi } from '../api/study.api';
 
-// Login
-const handleLogin = async (credentials) => {
-  try {
-    const { user, token } = await authService.login(credentials);
-    dispatch(setUser(user));
-    dispatch(setToken(token));
-    navigate('/dashboard');
-  } catch (error) {
-    toast.error(error.response?.data?.message || 'Login failed');
-  }
-};
+// Login: the thunk stores the tokens and user, shows errors and navigates
+await dispatch(login(userName, password, navigate, '/dashboard'));
 
-// Fetch questions
-const fetchQuestions = async () => {
-  try {
-    setLoading(true);
-    const response = await studyService.getQuestions(chapterId, 'mcq', 'medium', sessionId);
-    // response.data contains { success, message, data: { questions: [...], status: 'generating'|'failed'|'mastered' } }
-    // The useQuestionPolling hook normalizes this: extracts response.data.data for questions,
-    // response.data.status for the generation status, and polls while status === 'generating'.
-    dispatch(setQuestions(response.data.data?.questions ?? []));
-  } catch (error) {
-    toast.error('Failed to load questions');
-  } finally {
-    setLoading(false);
-  }
-};
+// Fetch questions (the study screen does this inside useQuestionPolling)
+const response = await studyApi.getQuestions(chapterId, 'mcq', 'Easy', sessionId);
 ```
 
 ---
@@ -517,9 +426,7 @@ The question batch endpoint wraps data differently than other endpoints:
 }
 ```
 
-- **`data.data.questions`** — the actual array of question objects.
-- **`data.data.status`** — generation status flag. When `"generating"`, the `useQuestionPolling` hook polls the endpoint every few seconds until the status changes to `"mastered"` or `"failed"`.
-- The **`useQuestionPolling`** hook in `src/hooks/useQuestionPolling.js` handles this normalization: it passes `data.data` as the resolved value, so consumers always see `{ questions, status }`.
+The batch result can sit one level deeper (`data.data.data` for the array). The **`useQuestionPolling`** hook in `src/hooks/useQuestionPolling.js` tolerates these shapes and returns `{ status, questions, stage }`. While the status is `"generating"` it polls every 5 seconds (up to 60 times); `"failed"` triggers a limited retry; `"mastered"` ends the loop.
 
 ## Error Handling
 
@@ -535,7 +442,7 @@ The question batch endpoint wraps data differently than other endpoints:
 **Error Handling Pattern:**
 ```jsx
 try {
-  const data = await authService.login(credentials);
+  const data = await studyApi.startSession(config);
   // Handle success
 } catch (error) {
   if (error.response?.status === 400) {
@@ -543,7 +450,7 @@ try {
     setErrors(error.response.data.errors);
   } else if (error.response?.status === 401) {
     // Unauthorized
-    setError('Invalid credentials');
+    setError('Please sign in again');
   } else if (error.response?.status === 404) {
     // Not found
     setError('Resource not found');

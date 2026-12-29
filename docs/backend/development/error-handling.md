@@ -6,13 +6,13 @@ sidebar_position: 380
 
 # AskAide AI - Error Handling
 
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-29
 
 ---
 
 ## Error Response Format
 
-All API errors follow this structure:
+Most API errors follow this structure (the sign-in guards, request validation and rate limiters differ slightly, as shown below):
 
 ```json
 {
@@ -36,11 +36,12 @@ All API errors follow this structure:
 | `401` | Unauthorized | Missing or invalid JWT token |
 | `403` | Forbidden | Valid auth but insufficient permissions, or a feature not unlocked yet (e.g., class report before 10 students practised); a cookie-signed request from an untrusted origin (`CSRF_ORIGIN`) |
 | `404` | Not Found | Resource doesn't exist |
-| `409` | Conflict | Duplicate resource (e.g., email exists), or a challenge attempt already claimed by another account |
+| `409` | Conflict | Duplicate resource (e.g., changing to an email another account uses), or a challenge attempt already claimed by another account |
 | `410` | Gone | A teacher class link that has been turned off |
 | `429` | Too Many Requests | Rate limit exceeded, or a daily AI limit reached (`AI_DAILY_LIMIT`) |
 | `500` | Internal Server Error | Unexpected server errors |
 | `502` | Bad Gateway | AI Service returned an error (proxied via AppError) |
+| `503` | Service Unavailable | The demo school is being rebuilt (`DEMO_NOT_READY`) |
 | `504` | Gateway Timeout | AI Service did not respond within timeout (AbortController) |
 
 ---
@@ -52,10 +53,12 @@ All API errors follow this structure:
 {
   "success": false,
   "message": "Validation failed",
-  "errors": [
-    "Email is required",
-    "Password must be at least 8 characters"
-  ]
+  "error": {
+    "errors": [
+      { "field": "email", "message": "Email is required" },
+      { "field": "password", "message": "Password must be at least 8 characters" }
+    ]
+  }
 }
 ```
 
@@ -63,22 +66,26 @@ All API errors follow this structure:
 ```json
 {
   "success": false,
-  "message": "Access denied. No token provided."
+  "message": "No token found",
+  "error": "noToken"
 }
 ```
 
 ```json
 {
   "success": false,
-  "message": "Invalid or expired token."
+  "message": "Token has expired",
+  "error": "tokenExpired"
 }
 ```
+
+`error` is `noToken`, `tokenExpired` or `tokenInvalid`, so a client can tell an expired token from a bad one.
 
 ### Authorization Errors (403)
 ```json
 {
   "success": false,
-  "message": "Admin access required"
+  "message": "This is a protected route for SuperAdmin only"
 }
 ```
 
@@ -94,7 +101,8 @@ All API errors follow this structure:
 ```json
 {
   "success": false,
-  "message": "User with this email already exists"
+  "message": "Another account already uses this email",
+  "code": "EMAIL_TAKEN"
 }
 ```
 
@@ -102,7 +110,7 @@ All API errors follow this structure:
 ```json
 {
   "success": false,
-  "message": "Too many requests. Please try again later."
+  "message": "Too many login attempts. Please try again after 15 minutes."
 }
 ```
 
@@ -215,8 +223,8 @@ sendSuccess(res, message, data, statusCode);
 // Thrown when: required field missing
 {
   "success": false,
-  "message": "Validation failed",
-  "errors": ["email is required"]
+  "message": "Path `email` is required.",
+  "code": "VALIDATION_ERROR"
 }
 ```
 
@@ -236,16 +244,14 @@ sendSuccess(res, message, data, statusCode);
 
 ### Current Implementation
 - Winston logger with daily rotate file transport (`winston-daily-rotate-file`)
-- Custom `apiLogger` middleware logs all requests: method, URL, status code, response body, duration
+- Custom `apiLogger` middleware logs requests (method, path, status code, duration); health checks and crawler noise are skipped. It saves non-GET requests and errors to MongoDB, with the response body for errors only
 - API logs buffered via `apiLogBuffer.js` and flushed on shutdown (SIGTERM/SIGINT)
 - Correlation IDs tracked per request via `requestContext.js`
 - Log files stored in `logs/` directory
+- Console output always, plus Grafana Loki when `LOKI_HOST` is set
+- Passwords, tokens, one-time codes and contact details are masked in saved request bodies
 
 A request that arrives with MongoDB operator keys (`$ne`, `$where` and so on) in its body, query or params is logged as a warning with the removed key paths (never the values), and the keys are stripped before the request reaches a controller. OTP mail logs do not carry the email address.
-
-### Recommendations
-1. **Exclude sensitive data** (passwords, tokens) from logs
-2. **Log errors to stdout** for container/cloud collection
 
 ---
 

@@ -169,13 +169,12 @@ export default function NewPage() {
 # Build and check for errors
 npm run build
 
-# Test locally
-npm run dev
-# Then visit: http://localhost:5173
-# Right-click → View Page Source to verify meta tags
+# Test the built site locally (the dev server does not prerender)
+npm run preview
+# Open the printed URL, then View Page Source to verify meta tags
 ```
 
 ## External Tools
 - [Google Rich Results Test](https://search.google.com/test/rich-results)
 - [Google Search Console](https://search.google.com/search-console)
-- [Lighthouse SEO Audit](Built into Chrome DevTools)
+- Lighthouse SEO audit (built into Chrome DevTools)

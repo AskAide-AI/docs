@@ -14,7 +14,7 @@ An AI-powered EdTech practice and learning platform designed specifically for K-
 2. **Teachers/School Administrators:** Evaluating the platform for institutional B2B adoption, needing clear analytics and reliable structural tools.
 
 ## Key User Actions & Journeys
-- **Primary Student Action:** Start a practice session or ask a study question in under 5 seconds. Friction here is fatal.
+- **Primary Student Action:** Start a practice session in under 5 seconds. Friction here is fatal.
 - **Secondary Actions:** View progress, gamified achievements, and AI-driven insights.
 - **Teacher/Admin Actions:** Dashboard overview, student performance drill-downs, creating assignments.
 

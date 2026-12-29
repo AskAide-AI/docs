@@ -17,13 +17,15 @@ AskAideAI/
 ├── frontend/              React 18 + Vite SPA
 │   └── src/
 │       ├── api/           axios.js (shared instance + token refresh), endpoints.js,
-│       │                  and 20 *.api.js modules (one per domain, e.g. referral,
+│       │                  and 21 *.api.js modules (one per domain, e.g. referral,
 │       │                  challenge, teacherClass, notification)
-│       ├── components/    20 component directories
+│       ├── components/    23 component directories
 │       │   ├── admin/
+│       │   ├── ads/
 │       │   ├── ai-agent/
 │       │   ├── auth/
 │       │   ├── blog/
+│       │   ├── board-sprint/
 │       │   ├── common/
 │       │   ├── dashboard/
 │       │   ├── feedback/
@@ -34,6 +36,7 @@ AskAideAI/
 │       │   ├── profile/
 │       │   ├── progress/
 │       │   ├── question-paper/
+│       │   ├── school-ops/
 │       │   ├── seo/
 │       │   ├── student/
 │       │   ├── study/
@@ -51,17 +54,20 @@ AskAideAI/
 │   ├── index.js           Entry point (also imports the cron jobs)
 │   ├── routes/v1/index.js Mounts every module router under /api/v1
 │   └── src/
-│       ├── modules/       19 domain modules: auth, user, content, questions,
+│       ├── modules/       28 domain modules: auth, user, content, questions,
 │       │   │              progress, question-paper, teacher, quiz, school,
 │       │   │              principal, parent, supporting, ai-assistant, feedback,
-│       │   │              goal, referral, challenge, notification, campaign
+│       │   │              goal, referral, challenge, notification, campaign,
+│       │   │              board-sprint, onboarding, demo, announcement,
+│       │   │              attendance, fees, timetable, gradebook, notice
 │       │   └── <domain>/
 │       │       ├── controllers/
 │       │       ├── routes/
 │       │       ├── services/
 │       │       ├── models/
 │       │       ├── validators/
-│       │       ├── jobs/        (supporting, notification: node-cron jobs)
+│       │       ├── jobs/        (attendance, board-sprint, demo, notification,
+│       │       │                supporting, user: node-cron jobs)
 │       │       ├── tests/
 │       │       └── index.js     barrel that re-exports the routers
 │       └── shared/
@@ -135,7 +141,7 @@ Frontend **never** calls AI Service directly. All AI requests go through Backend
 ### Cross-Service Conventions
 
 - **Shared Contracts**: When changing request/response shapes crossing Backend ↔ AI Service, update `shared-contracts/` files.
-- **API versions**: All endpoints are prefixed with `/api/v1/` (Backend) or root-level (AI Service).
+- **API versions**: Endpoints are prefixed with `/api/v1/` (Backend) or `/v1/` (AI Service; only health endpoints sit at the root).
 - **Logging**: Use the project's logger (`logger` in Backend, `logging` in AI Service). No `console.log` or `print()` in production paths.
 
 ---
@@ -170,7 +176,7 @@ This is the full workflow when a feature spans multiple services.
 ### Step 3: AI Service Implementation (if needed)
 
 1. Add a new service file in `services/` (e.g., `services/my_feature_service.py`).
-2. Create a new route in `main.py` or a dedicated router file.
+2. Add a new route on `v1_router` in `main.py`.
 3. Define Pydantic request/response models in `utils/schema.py`.
 4. Implement the logic, using existing LLM providers from `llm/` and DB clients from `db/`.
 5. Test the endpoint independently via FastAPI's `/docs`.
@@ -302,11 +308,7 @@ The Backend is ESM (`import`/`export`, `.js` extensions in import paths).
 
 2. **Create the service** — `services/my_capability.py`
    ```python
-   from fastapi import APIRouter, HTTPException
    from pydantic import BaseModel
-   from services.my_capability import run_my_capability
-
-   router = APIRouter()
 
    class MyCapabilityRequest(BaseModel):
        query: str
@@ -316,18 +318,17 @@ The Backend is ESM (`import`/`export`, `.js` extensions in import paths).
        result: str
        confidence: float
 
-   @router.post("/my-capability", response_model=MyCapabilityResponse)
-   async def my_capability_endpoint(req: MyCapabilityRequest):
-       try:
-           return await run_my_capability(req.query, req.context)
-       except Exception as e:
-           raise HTTPException(status_code=500, detail=str(e))
+   async def run_my_capability(req: MyCapabilityRequest) -> MyCapabilityResponse:
+       ...
    ```
 
-3. **Register the router** in `main.py`:
+3. **Add the route** in `main.py`, above `app.include_router(v1_router)`:
    ```python
-   from routers.my_capability import router as my_capability_router
-   app.include_router(my_capability_router, tags=["my-capability"])
+   from services.my_capability import MyCapabilityRequest, MyCapabilityResponse, run_my_capability
+
+   @v1_router.post("/my-capability", response_model=MyCapabilityResponse)
+   async def my_capability_endpoint(req: MyCapabilityRequest):
+       return await run_my_capability(req)
    ```
 
 4. **Wire from Backend** — add the call in the appropriate Backend service/controller.
@@ -338,13 +339,9 @@ The Backend is ESM (`import`/`export`, `.js` extensions in import paths).
 
 To add a new LLM provider:
 
-1. Create `llm/my_provider.py` implementing the standard interface:
-   ```python
-   async def generate(prompt: str, **kwargs) -> str:
-       ...
-   ```
-2. Add the provider selection logic in `config.py` under `LLM_PROVIDER`.
-3. Update the provider factory in whichever service dispatches LLM calls.
+1. Create `llm/llm_my_provider.py` with an `LLMService` class exposing the same methods as the existing ones (for example `llm/llm_open_router.py`).
+2. Add the provider's LLM service in `services/llm_service.py`.
+3. Return it from `get_llm_service_class()` in the same file.
 4. Register it in `PROVIDERS` in `services/llm_admin.py` (key and model env vars) so it can be tested and made live from /admin → AI System.
 
 ---
@@ -364,6 +361,8 @@ Place it in the appropriate domain folder under `src/components/`:
 | Dashboard widgets | `dashboard/` |
 | Navigation/layout | `layout/` |
 | Routes/pages | `pages/` |
+| Board Sprint | `board-sprint/` |
+| Principal / school operations | `principal/`, `school-ops/` |
 | Progress tracking | `progress/` |
 | Question paper builder | `question-paper/` |
 | SEO components | `seo/` |
@@ -450,17 +449,17 @@ Frontend tests live flat in `src/__tests__/` (Vitest + Testing Library): `MyWidg
 ### Backend
 
 - **Framework**: Jest 30 in native ESM mode — run with `NODE_OPTIONS=--experimental-vm-modules` (see the module's scripts).
-- **Location**: `src/modules/<module>/tests/*.test.js` (about 80 test files across the modules).
+- **Location**: `src/modules/<module>/tests/*.test.js` (about 90 test files across `src/`).
 - **What to test**:
   - Service layer (business logic) — unit tests with mocked DB.
   - Controller layer — integration tests with mocked services.
-  - Route-level — supertest for API contract verification.
+  - Route-level — start the router on a local port and call it, to verify the API contract.
 - **Run**: `npm test`.
 
 ### Frontend
 
 - **Framework**: Vitest + React Testing Library (standard with Vite).
-- **Location**: Co-located `*.test.jsx` files.
+- **Location**: `src/__tests__/`.
 - **What to test**:
   - Component rendering and user interactions.
   - Redux slice reducers and selectors.
@@ -492,7 +491,7 @@ Frontend tests live flat in `src/__tests__/` (Vitest + Testing Library): `MyWidg
 
 | Type | Pattern | Example |
 |------|---------|---------|
-| Feature | `feature/<short-description>` | `feature/question-paper-builder` |
+| Feature | `feat/<short-description>` | `feat/question-paper-builder` |
 | Bug fix | `fix/<short-description>` | `fix/auth-token-refresh` |
 | Hotfix | `hotfix/<short-description>` | `hotfix/login-500-error` |
 | Refactor | `refactor/<short-description>` | `refactor/rag-pipeline` |
@@ -532,12 +531,12 @@ Frontend tests live flat in `src/__tests__/` (Vitest + Testing Library): `MyWidg
 5. **Continuous integration**: GitHub Actions runs lint and tests on every push and pull request to `main` in each repo (the frontend also builds, and the AI Service runs ruff and pytest). A red check on `main` needs fixing, not ignoring.
 
 6. **Before requesting review**:
-   - Run linting (`npm run lint` in frontend/Backend, `ruff check` in AI Service).
+   - Run linting (`npm run lint` in frontend/backend, `ruff check` in AI Service).
    - Run type checks where applicable.
    - Run the full test suite.
    - Verify the app starts and the changed flows work end-to-end.
 
-7. **Merge strategy**: Squash merge for feature branches. Rebase for clean history on `main`.
+7. **Merge strategy**: Merge the pull request into `main`.
 
 ---
 
@@ -634,19 +633,19 @@ Reviewers should verify:
 
 | Purpose | Location |
 |---------|----------|
-| Backend entry point | `Backend/index.js` |
-| Backend route mounts | `Backend/routes/v1/index.js` |
-| Backend cron jobs | `Backend/src/shared/jobs/keepAlive.js`, `Backend/src/modules/supporting/jobs/achievementScheduler.js`, `Backend/src/modules/notification/jobs/notificationScheduler.js` |
+| Backend entry point | `backend/index.js` |
+| Backend route mounts | `backend/routes/v1/index.js` |
+| Backend cron jobs | `backend/src/shared/jobs/keepAlive.js` and `backend/src/modules/*/jobs/` |
 | Frontend entry point | `frontend/src/main.jsx` (routes in `frontend/src/App.jsx`) |
 | AI Service entry point | `ai-service/main.py` |
 | API contract docs | `shared-contracts/api-definitions.md` |
 | Shared TS types | `shared-contracts/data-models.ts` |
 | Frontend API client | `frontend/src/api/axios.js`, `frontend/src/api/endpoints.js` |
-| Backend auth middleware | `Backend/src/shared/middleware/auth.js` |
-| Backend error handler | `Backend/src/shared/middleware/errorHandler.js` |
+| Backend auth middleware | `backend/src/shared/middleware/auth.js` |
+| Backend error handler | `backend/src/shared/middleware/errorHandler.js` |
 | AI config | `ai-service/config.py` |
 | AI LLM providers | `ai-service/llm/` |
 
 ---
 
-*Last updated: October 2026*
+*Last updated: December 2026*

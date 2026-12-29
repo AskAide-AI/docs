@@ -61,7 +61,7 @@ Only `VITE_*` values reach the browser bundle. Set them in the build environment
 |----------|--------|---------|
 | `VITE_API_URL` | Required | Backend base URL, for example `http://localhost:4000/api/v1` in development |
 | `VITE_SITE_URL` | Required | Public site address, used for canonical URLs, the sitemap and structured data |
-| `VITE_CONTACT_EMAIL` | Required | Contact address shown on public pages and in structured data |
+| `VITE_CONTACT_EMAIL` | Optional | Overrides the public support address shown on public pages and in structured data |
 | `VITE_GOOGLE_CLIENT_ID` | Optional locally, required for the production deploy | Without it the Google sign-in button silently disappears |
 | `VITE_CLARITY_PROJECT_ID` | Optional | Turns on Microsoft Clarity session analytics |
 | `VITE_AUTH_COOKIES` | Optional (default off) | `true` keeps sign-in tokens in the backend's httpOnly cookies. Turn it on only once the API is served from the app's own site |
@@ -175,13 +175,12 @@ For single-page apps, configure your server to redirect all routes to `index.htm
 }
 ```
 
-### Netlify or Cloudflare Pages (`_redirects`)
-```toml
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
+### Netlify (`_redirects`)
 ```
+/*  /index.html  200
+```
+
+On Cloudflare Pages, rewrite to `/` instead: a rewrite to `/index.html` is answered with a redirect to `/`.
 
 AskAide itself no longer uses a catch-all, because it answered every mistyped URL with a `200` copy of the homepage. The generated `public/_redirects` (written by `npm run sitemap`) 301s each slash-less prerendered path to its slash form and rewrites only the client-rendered app routes to `/` (the list is in `scripts/lib/app-routes.mjs`; a test fails if a new route in `App.jsx` is neither prerendered nor listed). Every other unknown URL gets `404.html` with status 404. `public/_headers` adds `X-Robots-Tag: noindex` for sign-in and private link pages, HSTS, and long caching for hashed assets and fonts. Don't edit `_redirects` by hand.
 
@@ -236,8 +235,8 @@ The app uses Microsoft Clarity for session analytics when `VITE_CLARITY_PROJECT_
 - Review build logs for specific errors
 
 ### 404 on Route Refresh
-- Configure SPA redirects (see above)
-- Ensure `index.html` serves as fallback
+- On AskAide's own site, a new client-rendered route needs its first path segment in `scripts/lib/app-routes.mjs`
+- On another static host, configure SPA redirects (see above)
 
 ### API Errors in Production
 - Verify `VITE_API_URL` is set correctly

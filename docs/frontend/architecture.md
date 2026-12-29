@@ -16,7 +16,10 @@ All routes use `React.lazy()` for code splitting. Three tiers:
 | `/` | Landing |
 | `/login`, `/signup`, `/verify-email/:token` | Auth |
 | `/try`, `/free-paper-generator` | Lead gen |
-| `/about`, `/pricing`, `/how-it-works` | Company pages |
+| `/board-sprint` (+ `/:paperId`, `/pay/:code`) | Board Sprint answer pack and parent payment |
+| `/cbse-sample-papers`, `/cbse-syllabus` (+ class and subject), `/cbse-date-sheet` (+ class) | Exam-season SEO pages |
+| `/about`, `/pricing`, `/how-it-works`, `/trust`, `/contact`, `/editorial-policy`, `/updates`, `/privacy-policy`, `/terms-of-service`, `/delete-account` | Company and legal pages |
+| `/forgot-password`, `/update-password/:id` | Password reset |
 | `/blog`, `/blog/:slug` | Blog |
 | `/for-schools` | Schools |
 | `/feedback` | Engagement |
@@ -63,7 +66,7 @@ Signed-in pages also set their own tab title (`<Page> | AskAide`) from `APP_TITL
 Nested constants — `ENDPOINTS.AUTH.LOGIN`, `ENDPOINTS.STUDY.QUESTIONS`, etc.
 
 ### API Modules (`src/api/*.api.js`)
-Operation modules (19). `auth.api.js` returns Redux thunks that dispatch actions, show toasts, and track Clarity events; the others are plain promise functions:
+Operation modules (21). `auth.api.js` returns Redux thunks that dispatch actions, show toasts, and track Clarity events; the others are plain promise functions:
 - `auth.api.js` — Login, signup (email and Google), logout, password reset, profile picture
 - `study.api.js` — Study config, questions, sessions, answers, progress, streaks, badges
 - `quiz.api.js` — Teacher quiz authoring and student attempts
@@ -79,6 +82,8 @@ Operation modules (19). `auth.api.js` returns Redux thunks that dispatch actions
 - `challenge.api.js` — Challenge a friend
 - `notification.api.js` — Notification bell (list, unread count, mark read) and phone alerts (push key, subscribe, unsubscribe)
 - `stats.api.js` — Public platform stats
+- `boardSprint.api.js` — Board Sprint papers, orders and parent pay links
+- `schoolOps.api.js` — Fees, attendance, timetable, gradebook, TC, notices, logins and import
 - `profile.api.js` — Public profile, name edit, email change
 - `feedback.api.js`, `suggestion.api.js`, `behavioral.api.js` — Feedback and suggestions
 
@@ -95,7 +100,7 @@ Operation modules (19). `auth.api.js` returns Redux thunks that dispatch actions
 ### React Context (`src/contexts/`)
 | Context | Storage | Purpose |
 |---------|---------|---------|
-| `ThemeContext` | localStorage | Dark/light mode via `.dark` class |
+| `ThemeContext` | localStorage | Light, Dark or Notebook theme via `data-theme` on `<html>` |
 | `SoundContext` | localStorage | Audio settings |
 
 ### Shared store outside Redux
@@ -106,8 +111,8 @@ Operation modules (19). `auth.api.js` returns Redux thunks that dispatch actions
 - **Components**: PascalCase `.jsx` (no TypeScript)
 - **Hooks**: camelCase with `use` prefix in `src/hooks/`
 - **Forms**: React Hook Form with its built-in `register` rules (see [Forms & Validation](./development/forms-and-validation.md))
-- **API calls**: through `src/api/*.api.js` thunks only
-- **No inline styles**: Tailwind utility classes only
+- **API calls**: through `src/api/*.api.js` modules only
+- **Styling**: Tailwind utility classes and theme tokens; no hard-coded colours or fonts (see [Styling Guide](./development/styling-guide.md))
 - **Lazy loading**: all route components use `React.lazy()`
 - **No array indices as keys** in lists
 - **Error boundaries**: wrap feature sections

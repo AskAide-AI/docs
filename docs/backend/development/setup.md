@@ -32,6 +32,8 @@ This section outlines the Question and Session API endpoints available in the ap
   explanation: String,      // Required
   questionType: String,     // Required, enum: ['mcq', 'fillblanks']
   difficulty: String,       // Required, enum: ['Easy', 'Medium', 'Hard']
+  normalizedText: String,   // Required, hash used to spot duplicates
+  topicIds: [ObjectId],     // Topics the question covers
   createdAt: Date          // Auto-generated
 }
 ```
@@ -46,6 +48,8 @@ This section outlines the Question and Session API endpoints available in the ap
   questionType: String,     // Required, enum: ['mcq', 'fillblanks']
   difficulty: String,       // Required, enum: ['Easy', 'Medium', 'Hard']
   score: Number,            // Default: 0
+  totalquestions: Number,         // Default: 0
+  totalcorrectquestions: Number,  // Default: 0
   createdAt: Date,          // Auto-generated
   endedAt: Date             // Optional, set when session ends
 }
@@ -54,8 +58,9 @@ This section outlines the Question and Session API endpoints available in the ap
 ### Class Model
 ```javascript
 {
-  grade: Number,            // Required, min: 6, max: 12
-  name: String,             // Required, enum: ['6th', '7th', '8th', '9th', '10th', '11th', '12th']
+  grade: Number,            // Required, unique
+  name: String,             // Required: 'Nursery', 'LKG', 'UKG', '1st' ... '12th'
+  schoolOnly: Boolean,      // Nursery to 5th: school office only, hidden from practice
   isActive: Boolean         // Default: true
 }
 ```
@@ -66,6 +71,7 @@ This section outlines the Question and Session API endpoints available in the ap
   name: String,             // Required, enum of subject names
   code: String,             // Required, auto-generated from name
   classId: ObjectId,        // Reference to Class model
+  schoolOnly: Boolean,      // Default: false
   isActive: Boolean         // Default: true
 }
 ```
@@ -77,6 +83,9 @@ This section outlines the Question and Session API endpoints available in the ap
   subjectId: ObjectId,      // Reference to Subject model
   classId: ObjectId,        // Reference to Class model
   order: Number,            // Required, for ordering chapters
+  description: String,
+  hidden: Boolean,          // Default: false
+  ragIndexed: Boolean,      // Default: false, true once the PDF is ingested
   isActive: Boolean         // Default: true
 }
 ```
@@ -88,7 +97,7 @@ This section outlines the Question and Session API endpoints available in the ap
 #### Get Study Configuration
 - **URL**: `/api/v1/study/configuration`
 - **Method**: GET
-- **Description**: Returns all active classes with their subjects
+- **Description**: Returns the practice classes (6th to 12th) with their subjects and chapters (public)
 - **Response**: 
   ```json
   {
@@ -102,7 +111,8 @@ This section outlines the Question and Session API endpoints available in the ap
           {
             "_id": "subject_id",
             "name": "Mathematics",
-            "code": "MAT"
+            "code": "MAT",
+            "chapters": [ { "_id": "...", "name": "...", "order": 1, "isStartable": true } ]
           }
         ]
       }
@@ -138,7 +148,7 @@ This section outlines the Question and Session API endpoints available in the ap
 #### Get All Classes
 - **URL**: `/api/v1/classes`
 - **Method**: GET
-- **Description**: Returns all active classes sorted by grade
+- **Description**: Returns the practice classes (6th to 12th) sorted by grade; `?schoolOnly=include` adds Nursery to 5th. Requires sign-in
 - **Response**: 
   ```json
   {
@@ -156,7 +166,7 @@ This section outlines the Question and Session API endpoints available in the ap
 #### Get All Subjects
 - **URL**: `/api/v1/subjects`
 - **Method**: GET
-- **Description**: Returns all active subjects with class information
+- **Description**: Returns all active practice subjects with class information. Requires sign-in, like Get Subjects by Class
 - **Response**: 
   ```json
   {
@@ -196,7 +206,7 @@ This section outlines the Question and Session API endpoints available in the ap
 #### Create Question
 - **URL**: `/api/v1/questions`
 - **Method**: POST
-- **Description**: Create a new question
+- **Description**: Create a new question (teacher)
 - **Request Body**:
   ```json
   {
@@ -291,14 +301,14 @@ This section outlines the Question and Session API endpoints available in the ap
 #### Create Session
 - **URL**: `/api/v1/sessions`
 - **Method**: POST
-- **Description**: Create a new practice session
+- **Description**: Create a new practice session for the signed-in user (the owner comes from the token)
 - **Request Body**:
   ```json
   {
-    "userId": "user_id",
     "classId": "class_id",
     "subject": "Mathematics",
     "chapter": "Algebra",
+    "chapterId": "chapter_id",
     "questionType": "mcq",
     "difficulty": "Medium"
   }
@@ -348,12 +358,13 @@ This section outlines the Question and Session API endpoints available in the ap
 #### End Session
 - **URL**: `/api/v1/sessions/:id/end`
 - **Method**: PATCH
-- **Description**: End a session and submit the score
+- **Description**: End a session. The score comes from the saved answers; the numbers in the body are used only when no answer reached the server
 - **Parameters**: `id` (in URL)
 - **Request Body**:
   ```json
   {
-    "score": 85
+    "score": 17,
+    "totalquestions": 20
   }
   ```
 - **Response**:
@@ -362,7 +373,7 @@ This section outlines the Question and Session API endpoints available in the ap
     "success": true,
     "data": {
       "_id": "...",
-      "score": 85,
+      "score": 17,
       "endedAt": "2024-04-15T12:30:00.000Z"
     }
   }
@@ -371,7 +382,8 @@ This section outlines the Question and Session API endpoints available in the ap
 #### Get User's Sessions
 - **URL**: `/api/v1/sessions/user/:userId`
 - **Method**: GET
-- **Description**: Get all sessions for a specific user
+- **Description**: The user's sessions, newest first. Only the user themself or a SuperAdmin
+- **Query Params**: `page`, `limit` (default 20), `period=today|week|month`, `answered=1`
 - **Parameters**: `userId` (in URL)
 - **Response**:
   ```json
@@ -396,41 +408,32 @@ This section outlines the Question and Session API endpoints available in the ap
 
 ### Student Progress APIs
 
+Progress is updated by `POST /api/v1/user-answers/batch` as answers are saved; there is no separate recalculation endpoint. The user comes from the token.
+
 #### Get Chapter Progress
-- **URL**: `/api/v1/student-progress/progress/:userId/chapter/:chapterId`
+- **URL**: `/api/v1/topic-progress/progress/chapter/:chapterId`
 - **Method**: GET
 - **Description**: Get detailed topic mastery breakdown for a chapter
-- **Parameters**: 
-  - `userId`: ID of the user
-  - `chapterId`: ID of the chapter
 - **Response**:
   ```json
   {
     "success": true,
-    "message": "Progress retrieved successfully",
     "data": {
-      "chapterCoverage": 75,
-      "chapterMastery": 68,
-      "stats": {
-        "totalTopics": 8,
-        "attemptedTopics": 6,
-        "masteredTopics": 3
-      },
+      "chapterId": "...",
+      "totalTopics": 8,
+      "coverage": { "attempted": 6, "unattempted": 2, "percentage": 75 },
+      "mastery": { "averageScore": 0.68, "status": "..." },
+      "topicBreakdown": { "unattempted": 2, "weak": 1, "learning": 1, "practicing": 1, "mastered": 3 },
       "topics": [
-        {
-          "topicId": "...",
-          "topicName": "Topic Name",
-          "masteryScore": 0.85,
-          "masteryState": "MASTERED",
-          "totalAttempts": 12
-        }
-      ]
+        { "topicId": "...", "topicName": "Topic Name", "state": "MASTERED", "masteryScore": 0.85 }
+      ],
+      "isStartable": true
     }
   }
   ```
 
 #### Get Subject Progress
-- **URL**: `/api/v1/student-progress/progress/:userId/subject/:subjectId`
+- **URL**: `/api/v1/topic-progress/progress/subject/:subjectId`
 - **Method**: GET
 - **Description**: Get aggregated progress across all chapters in a subject
 - **Response**:
@@ -438,51 +441,27 @@ This section outlines the Question and Session API endpoints available in the ap
   {
     "success": true,
     "data": {
+      "subjectId": "...",
       "subjectCoverage": 60,
-      "subjectMastery": 55,
+      "subjectMastery": 0.55,
+      "chaptersStarted": 3,
+      "totalChapters": 10,
       "chapters": [
-        {
-          "chapterId": "...",
-          "chapterName": "Chapter 1",
-          "status": "IN_PROGRESS",
-          "coverage": 80,
-          "mastery": 65
-        }
+        { "chapterId": "...", "name": "Chapter 1", "status": "NOT_STARTED", "coveragePercentage": 0, "masteryScore": 0 }
       ]
     }
-  }
-  ```
-
-#### Update Topic Progress
-- **URL**: `/api/v1/student-progress/update`
-- **Method**: POST
-- **Description**: Triggers progress recalculation after a session
-- **Request Body**:
-  ```json
-  {
-    "userId": "user_id",
-    "sessionId": "session_id"
   }
   ```
 
 ### AI Insights APIs
 
 #### Get Chapter AI Insights
-- **URL**: `/api/v1/student-progress/chapter/:chapterId/ai-insights`
+- **URL**: `/api/v1/topic-progress/ai-insights/chapter/:chapterId`
 - **Method**: GET
-- **Description**: Get AI-powered learning recommendations for a chapter
-- **Response**:
-  ```json
-  {
-    "success": true,
-    "data": {
-      "insights": "Personalized AI recommendation based on performance..."
-    }
-  }
-  ```
+- **Description**: Get AI-powered learning recommendations for a chapter (cached, with a daily limit)
 
 #### Get Subject AI Insights
-- **URL**: `/api/v1/student-progress/subject/:subjectId/ai-insights`
+- **URL**: `/api/v1/topic-progress/ai-insights/subject/:subjectId`
 - **Method**: GET
 - **Description**: Get AI-powered learning recommendations for a subject
 
@@ -509,22 +488,27 @@ This section outlines the Question and Session API endpoints available in the ap
 ### Teacher-Student APIs
 
 #### Assign Students to Teacher
-- **URL**: `/api/v1/teacher-student`
+- **URL**: `/api/v1/teacher-students/bulk`
 - **Method**: POST
-- **Description**: Link students to a teacher
-- **Request Body**:
+- **Description**: Link students to teachers (teacher or principal)
+- **Request Body** (an array):
   ```json
-  {
-    "teacherId": "teacher_id",
-    "studentId": "student_id",
-    "sectionId": "section_id"
-  }
+  [
+    {
+      "teacher_id": "...",
+      "student_id": "...",
+      "class_id": "...",
+      "_subject_id": "...",
+      "school_id": "...",
+      "section_id": "..."
+    }
+  ]
   ```
 
-#### Get Students by Teacher
-- **URL**: `/api/v1/teacher-student/teacher/:teacherId/students`
+#### List Teacher-Student Links
+- **URL**: `/api/v1/teacher-students`
 - **Method**: GET
-- **Description**: Get all students assigned to a teacher
+- **Description**: List the links, with filters
 
 ### Question Paper APIs
 
@@ -541,7 +525,7 @@ This section outlines the Question and Session API endpoints available in the ap
     "chapterIds": ["chapter_id_1", "chapter_id_2"],
     "config": {
       "totalQuestions": 20,
-      "difficultyMix": { "easy": 10, "medium": 40, "hard": 50 },
+      "difficultyMix": { "easy": 8, "medium": 8, "hard": 4 },
       "questionTypes": ["mcq", "fillblanks"],
       "includeAnswerKey": true
     },
@@ -552,27 +536,28 @@ This section outlines the Question and Session API endpoints available in the ap
   }
   ```
 
+`difficultyMix` holds question counts that must add up to `totalQuestions`; `config.typeCounts` (a count per question type) can be sent instead.
+
 #### Public Paper Generation (Lead Magnet)
 - **URL**: `/api/v1/question-paper/public/generate`
 - **Method**: POST
-- **Description**: Generate a free paper and send it via WhatsApp to a prospective lead.
+- **Description**: Generate a free paper for a prospective lead. The browser builds the PDF or Word file.
 - **Request Body**:
   ```json
   {
     "leadParams": {
       "name": "John Doe",
       "schoolName": "Greenwood High",
-      "whatsappNumber": "919876543210"
+      "contactInfo": "9876543210"
     },
     "paperParams": {
       "classId": "...",
       "subjectId": "...",
-      "chapterIds": ["..."]
+      "chapterIds": ["..."],
+      "config": { "typeCounts": { "mcq": 10, "fillblanks": 5 } }
     }
   }
   ```
-
-#### Get Paper Preview
 - **Response**:
   ```json
   {
@@ -605,7 +590,7 @@ This section outlines the Question and Session API endpoints available in the ap
   {
     "success": true,
     "data": [ { "_id": "...", "title": "..." } ],
-    "pagination": { "total": 10, "page": 1, "pages": 2 }
+    "pagination": { "total": 20, "page": 1, "limit": 10, "totalPages": 2 }
   }
   ```
 
@@ -666,7 +651,7 @@ This section outlines the Question and Session API endpoints available in the ap
 #### Submit Feedback
 - **URL**: `/api/v1/feedback`
 - **Method**: POST
-- **Request Body**: `{ "type": "...", "message": "..." }`
+- **Request Body**: `{ "name": "...", "feedback": "...", "category": "idea" }` (public; see the module reference for all fields)
 
 #### AI System (SuperAdmin)
 - **URL**: `/api/v1/admin/system/llm/{status,models,test,active,reset,features/:feature}`
@@ -773,6 +758,8 @@ This section outlines the Question and Session API endpoints available in the ap
     includeAnswerKey: Boolean
   },
   questionIds: [ObjectId],    // Specific selected questions
+  header: Object,             // Session, class-section, exam date
+  items: [Object],            // The teacher's edited paper, in print order
   totalMarks: Number,
   duration: Number,           // in minutes
   schoolName: String,
@@ -789,6 +776,11 @@ This section outlines the Question and Session API endpoints available in the ap
   name: String,               // Section name (e.g., "A", "B")
   schoolId: ObjectId,         // Reference to School
   classId: ObjectId,          // Reference to Class
+  displayName: String,
+  medium: String,             // null = the school's medium
+  classTeacherId: ObjectId,
+  maxStrength: Number,        // Default: 40
+  currentStrength: Number,
   isActive: Boolean           // Default: true
 }
 ```
@@ -797,7 +789,10 @@ This section outlines the Question and Session API endpoints available in the ap
 ```javascript
 {
   chapterId: ObjectId,        // Reference to Chapter
-  topicId: ObjectId           // Reference to Topic
+  topicId: ObjectId,          // Reference to Topic
+  classId: ObjectId,
+  subjectId: ObjectId,
+  order: Number
 }
 ```
 
@@ -820,16 +815,16 @@ This section outlines the Question and Session API endpoints available in the ap
 {
   name: String,
   schoolName: String,
-  whatsappNumber: String,
-  source: String,             // e.g., 'public_paper_gen'
-  converted: Boolean
+  contactInfo: String,
+  paperId: ObjectId,
+  source: String              // Default: 'public_paper_generator'
 }
 ```
 
 ## Setup and Development
 
 ### Prerequisites
-- Node.js
+- Node.js 22 (the version CI uses)
 - MongoDB
 - npm
 
@@ -844,13 +839,16 @@ npm install
 
 | Variable | Description |
 |---|---|
+| `DATABASE_URL` | MongoDB connection string. Required: the server exits without it |
+| `PORT` | Server port (default 4000) |
+| `BREVO_API_KEY` or `SENDGRID_API_KEY`, `EMAIL` | Email sending and the "from" address; Brevo is used when its key is set |
 | `AI_ENDPOINT` | AI Service base URL (e.g. `http://localhost:8000`) — paths appended in code |
 | `AI_SERVICE_API_KEY` | Shared secret sent as the `x-api-key` header on every AI Service call |
 | `FRONTEND_URL` | Frontend base URL used in email and share links (password reset, invite links, challenge links) |
 | `GOOGLE_CLIENT_ID` | Google OAuth Web client ID |
 | `GOOGLE_CLIENT_ID_ANDROID` | Google OAuth Android client ID |
 | `GOOGLE_CLIENT_ID_IOS` | Google OAuth iOS client ID |
-| `JWT_SECRET` | Secret for signing JWT tokens |
+| `JWT_SECRET` | Secret for signing JWT tokens. Required: the server exits without it |
 | `CORS_ORIGINS` | Extra allowed browser origins, comma-separated, added to `FRONTEND_URL` (and the Vite dev origins outside production) |
 | `COOKIE_SAMESITE`, `COOKIE_SECURE`, `COOKIE_DOMAIN` | Options for the `aa_at` and `aa_rt` auth cookies. Defaults: `lax`, `Secure` in production, no domain |
 | `REDIS_URL` | Optional. Shared cache and daily counters through Redis; an in-process LRU is used when unset (`CACHE_MAX_KEYS`, default 5000) |
@@ -887,11 +885,11 @@ npm start
 
 ## Curriculum Data
 
-Classes 6–12, subjects and chapters are seeded into the database by local seed scripts under `scripts/`. That directory is **not tracked in git** (gitignored), so a fresh checkout may not contain the scripts; ask the team for the current seed set if you need to rebuild a local database from scratch. The deployed environment already has the full curriculum.
+Classes 6–12, subjects and chapters are seeded into the database by local seed scripts under `scripts/`. That directory is **not tracked in git** (gitignored), so a fresh checkout may not contain the scripts; ask the team for the current seed set if you need to rebuild a local database from scratch. The deployed environment already has the full curriculum. The school-only classes (Nursery to 5th) come from the tracked script `npm run seed:school-classes`.
 
 ## Notes
 
-- All models include `isActive` field for soft deletion
+- Content models (class, subject, chapter, section) carry an `isActive` flag
 - All timestamps are in ISO format
 - All IDs are MongoDB ObjectIds
 - Error responses follow the format:
@@ -899,7 +897,7 @@ Classes 6–12, subjects and chapters are seeded into the database by local seed
   {
     "success": false,
     "message": "Error message",
-    "error": "Detailed error message"
+    "code": "MACHINE_READABLE_CODE"
   }
   ```
 

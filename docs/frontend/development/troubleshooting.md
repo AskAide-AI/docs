@@ -23,7 +23,7 @@ Common issues and solutions when working with the AskAideAI frontend.
 2. Check for unused imports or missing dependencies
 3. Verify Tailwind classes exist in your config
 
-### ESLint errors on commit
+### ESLint errors in CI
 **Solutions:**
 1. Run `npm run lint` and fix all errors
 2. Check for unused variables, missing dependencies in useEffect

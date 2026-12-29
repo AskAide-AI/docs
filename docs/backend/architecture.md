@@ -52,7 +52,7 @@ src/modules/<name>/
 |------|----------|
 | `src/shared/models/` | User, Profile, OTP, UserActivityDay models |
 | `src/shared/utils/` | `sendSuccess()`, `AppError`, Winston logger, mail, Google Sheets, `cache.js` (Redis when `REDIS_URL` is set, else in-process LRU), `csv.js`, `academicYear.js`, `transaction.js`, WhatsApp, validation helpers, `ensureIndexes.js` (builds schema indexes at startup), `activityTracker.js` (daily-active rows) |
-| `src/shared/middleware/` | Auth, logger, error handler, Joi validation |
+| `src/shared/middleware/` | Auth, logger, error handler, Joi validation, CSRF origin check, input sanitiser, daily quota |
 | `src/shared/jobs/` | keep-alive cron (the badge and notification schedulers live in their modules' `jobs/` folders) |
 
 ## Key Design Decisions
@@ -72,7 +72,10 @@ Started by side-effect imports at the top of `index.js`:
 |-----|------|----------|---------|
 | Keep-alive | `src/shared/jobs/keepAlive.js` | Every 14 min (Render only) | Prevent Render cold start; pings `RENDER_EXTERNAL_URL` |
 | Badge check | `src/modules/supporting/jobs/achievementScheduler.js` | Daily, `35 11 * * *` (server time) | Badge safety net |
-| Daily notifications | `src/modules/notification/jobs/notificationScheduler.js` | Daily, 5 pm IST | Gift reminders for invited friends, teacher class-report and certificate notices, evening streak nudge |
+| Daily notifications | `src/modules/notification/jobs/notificationScheduler.js` | Daily, 5 pm and 7 pm IST | 5 pm: gift reminders for invited friends, teacher class-report and certificate notices. 7 pm: comeback nudges for students who have gone quiet |
+| Absence alerts | `src/modules/attendance/jobs/absenceAlertScheduler.js` | Every 5 min, 07:00 to 21:55 IST | Send due absence messages to parents in the app |
+| Account erasure | `src/modules/user/jobs/accountPurgeScheduler.js` | Daily, 03:00 IST | Erase accounts deleted more than 30 days ago |
+| Payment reconcile | `src/modules/board-sprint/jobs/purchaseReconcile.js` | Every 10 min | Settle open Board Sprint orders with the payment gateway |
 | Demo school rebuild | `src/modules/demo/jobs/demoScheduler.js` | Daily, 02:00 IST | Wipe and rebuild the public demo school |
 
 ## Swagger API Docs

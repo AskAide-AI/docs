@@ -6,7 +6,7 @@ sidebar_position: 370
 
 # AskAide AI - Authentication
 
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-29
 
 ---
 
@@ -86,8 +86,7 @@ A browser attaches cookies to a request that another site triggers, but never at
            │
            ▼
 5. Client stores token
-   - accessToken in memory
-   - refreshToken in localStorage
+   - the web app keeps both tokens in localStorage
    - (the same tokens are also set as httpOnly cookies, see Auth Cookies)
            │
            ▼
@@ -145,8 +144,7 @@ Body: { userName, email, password, confirmPassword, name,
         accountType?, contactNumber?, referralCode?, acquisition? }
 - accountType: Student (default) or Teacher (Teachers can sign up
   on their own and create class join links). Any other value gets
-  400 "Account type must be Student or Teacher"
-  (INVALID_ACCOUNT_TYPE). Principals are created by an admin and
+  400. Principals are created by an admin and
   linked to a school; parents come through the parent module
 - New accounts are created with approved: true and emailVerified: false
 - A confirmation link is emailed in the background (see Email Verification);
@@ -175,7 +173,7 @@ Parent and student logins issued on a printed slip use a generated 8-character p
 
 ```
 POST /api/v1/authenticate/changepassword
-Body: { oldPassword, newPassword, confirmNewPassword }
+Body: { oldPassword, newPassword, confirmPassword }
 - Revokes ALL refresh tokens → forces re-login on all devices
 ```
 
@@ -299,7 +297,7 @@ Teachers, principals and parents see students only through their own dashboards 
 
 ### Password Field Behavior
 - `password` has `select: false` — must use `.select('+password')` to read
-- `email` has `unique: true` — duplicate returns 409
+- `email` has `unique: true` — signing up with a taken address returns `400 EMAIL_TAKEN`
 
 ---
 
@@ -312,12 +310,13 @@ All under `/api/v1/authenticate/`:
 | `/login` | POST | Rate-limited | `{ userName, password }` → `{ user, tokens }` |
 | `/signup` | POST | Rate-limited | `{ userName, email, password, confirmPassword, name, accountType?, referralCode?, acquisition? }` → `{ user, tokens, referral }` |
 | `/google` | POST | Rate-limited | `{ idToken, referralCode?, accountType?, acquisition? }` → `{ user, tokens, isNewUser, referral }` |
+| `/sendotp` | POST | Rate-limited | `{ email }` → mails an OTP |
 | `/refresh` | POST | None | `{ refreshToken }` (or the `aa_rt` cookie) → new token pair, also set as cookies (each refresh token works once, with a 2 to 60 second retry grace) |
 | `/logout` | POST | None | `{ refreshToken }` (or the `aa_rt` cookie) → revoke token and clear the cookies |
 | `/changepassword` | POST | auth | Password change (revokes all refresh tokens) |
-| `/reset-password-token` | POST | None | Send reset email |
-| `/reset-password` | POST | None | `{ token, password, confirmPassword }` — revokes all refresh tokens |
-| `/verify-email` | POST | None | `{ email, otp }` — OTP TTL: 5 min |
+| `/reset-password-token` | POST | Rate-limited | Send reset email |
+| `/reset-password` | POST | Rate-limited | `{ token, password, confirmPassword }` — revokes all refresh tokens |
+| `/verify-email` | POST | Rate-limited | `{ email, otp }` — OTP TTL: 5 min |
 | `/verify-email-link` | POST | Rate-limited | `{ token }` → `{ verified: true }`; `400 VERIFY_LINK_INVALID` when expired or used |
 | `/resend-verification` | POST | auth, 3/hour per IP | New confirmation link → `{ sent: true }` or `{ alreadyVerified: true }` |
 

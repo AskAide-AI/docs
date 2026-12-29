@@ -37,7 +37,7 @@ When you need to add a new API endpoint or change an existing one, you update th
 | What | Technology |
 |------|-----------|
 | Types | TypeScript interfaces (`.ts`) |
-| JSON Schema | auto-generated from `.ts` |
+| JSON Schema | hand-maintained mirror of the `.ts` |
 | API Docs | Markdown (`.md`) |
 | Packaging | None -- consumed by reference, not as an npm package |
 

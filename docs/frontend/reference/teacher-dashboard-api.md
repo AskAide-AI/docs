@@ -31,6 +31,8 @@ sidebar_position: 280
 
 **Use Case:** Landing page - show what subjects/classes teacher teaches
 
+**Query Parameters:** `includeLinks=1` (optional) also lists the classes of the teacher's active class join links, even before any student has joined.
+
 ### Request
 ```javascript
 const response = await fetch(`/api/v1/teacher-dashboard/${teacherId}/my-assignments`, {
@@ -42,6 +44,7 @@ const response = await fetch(`/api/v1/teacher-dashboard/${teacherId}/my-assignme
 ```json
 {
   "success": true,
+  "message": "...",
   "data": {
     "teacher": {
       "_id": "6789...",
@@ -74,14 +77,14 @@ const response = await fetch(`/api/v1/teacher-dashboard/${teacherId}/my-assignme
 
 ### Frontend Usage
 ```jsx
-// SubjectSelector.jsx
+// components/teacher/TeacherSubjectSelector.jsx (simplified)
 const { assignments } = data;
 assignments.map(subject => (
   <SubjectCard 
     key={subject.subjectId}
     name={subject.subjectName}
     studentCount={subject.totalStudents}
-    onClick={() => navigate(`/dashboard/subject/${subject.subjectId}`)}
+    onClick={() => navigate(`/teacher/subject/${subject.subjectId}`)}
   />
 ));
 ```
@@ -106,6 +109,7 @@ const response = await fetch(
 ```json
 {
   "success": true,
+  "message": "...",
   "data": {
     "subject": { "_id": "sub123", "name": "Mathematics" },
     "overview": {
@@ -155,6 +159,8 @@ const response = await fetch(
 | `NEEDS_ATTENTION` | 🔴 Red | Avg mastery < 50% |
 | `NOT_STARTED` | ⚪ Gray | No progress yet |
 
+`avgSubjectCoverage` is the percentage of students who have any progress in the subject. `topWeakTopics` lists up to 5 topics that are `WEAK` for at least 20% of the students.
+
 ---
 
 ## 3. Students List
@@ -182,6 +188,7 @@ const response = await fetch(
 ```json
 {
   "success": true,
+  "message": "...",
   "data": {
     "totalCount": 8,
     "students": [
@@ -215,6 +222,8 @@ const response = await fetch(
 | `NEEDS_HELP` | Mastery < 30% | Red |
 | `NOT_STARTED` | No progress | Gray |
 
+The `status` filter: `struggling` = `NEEDS_HELP` or 3+ weak topics, `top` = `STRONG`, `inactive` = 5 or more days since the last practice session. `subjectCoverage` is an estimate (topics attempted out of an assumed 20 per subject, capped at 100).
+
 ---
 
 ## 4. Chapter Analytics
@@ -231,6 +240,7 @@ const response = await fetch(
 ```json
 {
   "success": true,
+  "message": "...",
   "data": {
     "chapter": { "_id": "ch2", "name": "Quadratic Equations", "order": 2 },
     "overview": {
@@ -267,6 +277,9 @@ const response = await fetch(
 | `CRITICAL` | >= 30% students are WEAK |
 | `ON_TRACK` | Avg mastery >= 70% |
 | `NEEDS_ATTENTION` | Everything else |
+| `NOT_STARTED` | No student has attempted the topic |
+
+`strugglingStudents` holds up to 10 students with average mastery below 40% or 2+ weak topics.
 
 ---
 
@@ -278,6 +291,7 @@ const response = await fetch(
 ```json
 {
   "success": true,
+  "message": "...",
   "data": {
     "student": {
       "_id": "stu1",
@@ -301,17 +315,21 @@ const response = await fetch(
         "chapterId": "ch1",
         "name": "Linear Equations",
         "order": 1,
-        "status": "WEAK",
-        "coverage": 80,
-        "mastery": 0.4,
+        "status": "NEEDS_REVISION",
+        "totalTopics": 5,
+        "attemptedTopics": 4,
+        "coveragePercentage": 80,
+        "masteryScore": 0.4,
+        "isStartable": true,
         "topics": [
           {
             "topicId": "t1",
-            "name": "Solving for x",
-            "masteryState": "LEARNING",
+            "topicName": "Solving for x",
+            "state": "LEARNING",
             "masteryScore": 0.55,
             "lastPracticedAt": "2026-01-01T10:30:00Z"
-          }
+          },
+          { "topicId": "t3", "topicName": "Graphs", "state": "UNATTEMPTED" }
         ]
       }
     ],
@@ -326,14 +344,25 @@ const response = await fetch(
 }
 ```
 
+### Chapter Status
+| Status | Average topic mastery |
+|--------|-----------------------|
+| `STRONG` | >= 80% |
+| `GOOD` | 60% to below 80% |
+| `NEEDS_REVISION` | 40% to below 60% |
+| `WEAK` | below 40% |
+| `NOT_STARTED` | No topic attempted |
+
 ### Mastery States
 | State | Score Range | Icon |
 |-------|-------------|------|
-| `MASTERED` | >= 70% | ✅ |
-| `PRACTICING` | >= 50% | 📈 |
-| `LEARNING` | >= 30% | 📖 |
-| `WEAK` | < 30% | ⚠️ |
-| `NOT_ATTEMPTED` | 0% | ➖ |
+| `MASTERED` | >= 80% | ✅ |
+| `PRACTICING` | 60% to below 80% | 📈 |
+| `LEARNING` | 40% to below 60% | 📖 |
+| `WEAK` | below 40% | ⚠️ |
+| `UNATTEMPTED` | No attempts | ➖ |
+
+A topic with only a few answered questions stays at `LEARNING` even if its score is higher.
 
 ---
 
@@ -352,6 +381,7 @@ const response = await fetch(
 ```json
 {
   "success": true,
+  "message": "...",
   "data": {
     "totalWeakTopics": 5,
     "topics": [
@@ -368,13 +398,15 @@ const response = await fetch(
           "mediumAccuracy": 0.3,
           "hardAccuracy": 0.1
         },
-        "teacherAction": "HIGH_PRIORITY"
+        "teacherAction": "MEDIUM_PRIORITY"
       }
     ],
     "classroomRecommendation": "Consider revisiting \"Quadratic Equations\" focusing on Discriminant concept."
   }
 }
 ```
+
+The report includes topics whose average mastery is below `threshold`, or that are `WEAK` for at least 30% of the students who attempted them (`totalStudents`). At most 20 topics are returned.
 
 ### Teacher Action Badges
 | Action | Criteria | Color |
@@ -398,6 +430,7 @@ const response = await fetch(
 ```json
 {
   "success": true,
+  "message": "...",
   "data": {
     "activities": [
       {
@@ -409,7 +442,7 @@ const response = await fetch(
         },
         "timestamp": "2026-01-05T15:30:00Z",
         "chapter": "Quadratic Equations",
-        "score": 0.8,
+        "score": 8,
         "questionsAttempted": 10,
         "correctAnswers": 8
       }
@@ -428,7 +461,7 @@ All endpoints return errors in this format:
 {
   "success": false,
   "message": "Error description",
-  "error": "Detailed error message"
+  "code": "ERROR_CODE"
 }
 ```
 
@@ -487,6 +520,7 @@ interface WeakTopic {
   totalStudents: number;
   weakPercentage: number;
   avgMastery: number;
+  difficulty: { easyAccuracy: number; mediumAccuracy: number; hardAccuracy: number };
   teacherAction: 'HIGH_PRIORITY' | 'MEDIUM_PRIORITY' | 'MONITOR';
 }
 ```

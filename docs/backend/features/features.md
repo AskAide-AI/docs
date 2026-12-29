@@ -6,7 +6,7 @@ sidebar_position: 340
 
 # AskAide AI - Features
 
-**Last Updated:** 2026-12-28
+**Last Updated:** 2026-12-29
 
 ---
 
@@ -95,7 +95,7 @@ sidebar_position: 340
 - `POST /api/v1/question-paper/public/generate` - Generate free paper
 - `POST /api/v1/question-paper/public/swap` - One replacement question (150 / hour per network, shared with availability)
 
-**Dependencies:** MongoDB, WhatsApp Mock Utility  
+**Dependencies:** MongoDB  
 **Added:** 2026-04-18 · Updated 2026-10-18/19 (typeCounts, swap, availability; server no longer renders the free paper's PDF)
 
 ---
@@ -146,9 +146,10 @@ sidebar_position: 340
 **Status:** ✅ Completed  
 **Description:** Granular topic-level progress tracking with difficulty-weighted scoring and mastery states (WEAK → LEARNING → PRACTICING → MASTERED).  
 **Endpoints:**
-- `POST /api/v1/student-progress/update` - Update progress
-- `GET /api/v1/student-progress/progress/:userId/chapter/:chapterId` - Chapter mastery
-- `GET /api/v1/student-progress/progress/:userId/subject/:subjectId` - Subject mastery
+- `POST /api/v1/user-answers/batch` - Submit answers (this is what updates topic progress)
+- `GET /api/v1/topic-progress/progress/chapter/:chapterId` - Chapter mastery (signed-in user)
+- `GET /api/v1/topic-progress/progress/subject/:subjectId` - Subject mastery (signed-in user)
+- `GET /api/v1/topic-progress/mastery-summary` - Mastery summary
 
 **Dependencies:** StudentTopicProgress model, Topic model  
 **Added:** 2025-12-21
@@ -159,8 +160,9 @@ sidebar_position: 340
 **Status:** ✅ Completed  
 **Description:** AI-generated personalized learning recommendations based on performance data at chapter and subject levels. Insights are cached: a student's chapter or subject insight is reused until their progress there changes (for at most a day), and a teacher's class insight for 3 hours. Each user also has a daily limit of fresh insights (20 for students, 30 for teachers, resetting at midnight IST). Past the limit they get their last insight again, or `429 AI_DAILY_LIMIT` if there is none. The `X-Insight-Cache` response header says `hit`, `miss` or `stale`.  
 **Endpoints:**
-- `GET /api/v1/student-progress/chapter/:chapterId/ai-insights`
-- `GET /api/v1/student-progress/subject/:subjectId/ai-insights`
+- `GET /api/v1/topic-progress/ai-insights/chapter/:chapterId`
+- `GET /api/v1/topic-progress/ai-insights/subject/:subjectId`
+- `GET /api/v1/topic-progress/teacher/class-insights` - Class insight (teacher)
 
 **Dependencies:** External AI Insights Service  
 **Added:** 2025-12-21
@@ -184,8 +186,8 @@ sidebar_position: 340
 **Status:** ✅ Completed  
 **Description:** Link students to teachers with section awareness for class management.  
 **Endpoints:**
-- `POST /api/v1/teacher-student` - Assign student to teacher
-- `GET /api/v1/teacher-student/teacher/:teacherId/students` - Get teacher's students
+- `POST /api/v1/teacher-students/bulk` - Assign students to a teacher
+- `GET /api/v1/teacher-students` - List teacher-student links
 
 **Dependencies:** TeacherStudent model  
 **Added:** 2026-01-03
@@ -388,12 +390,12 @@ sidebar_position: 340
 **Description:** Parents can link to their children's accounts and view their progress, subject mastery, and weak topics. The parent comes from the login token; the dashboard paths carry only the child (and subject) ids, and the child must be linked to that parent.  
 **Endpoints:**
 - `POST /api/v1/parent-students/bulk` - Bulk link children
-- `GET /api/v1/parent-students/links` - Get parent-student links
+- `GET /api/v1/parent-students` - Get parent-student links
 - `DELETE /api/v1/parent-students/unlink/:studentId` - Unlink a student
 - `GET /api/v1/parent-dashboard/children` - Get linked children overview
-- `GET /api/v1/parent-dashboard/child/:studentId/overview` - Child progress overview
-- `GET /api/v1/parent-dashboard/child/:studentId/subject/:subjectId/progress` - Subject progress
-- `GET /api/v1/parent-dashboard/child/:studentId/subject/:subjectId/weak-topics` - Weak topics
+- `GET /api/v1/parent-dashboard/child/:childId/overview` - Child progress overview
+- `GET /api/v1/parent-dashboard/child/:childId/subject/:subjectId/progress` - Subject progress
+- `GET /api/v1/parent-dashboard/child/:childId/subject/:subjectId/weak-topics` - Weak topics
 
 **Dependencies:** ParentStudent model, StudentTopicProgress model  
 **Added:** 2026-04-18

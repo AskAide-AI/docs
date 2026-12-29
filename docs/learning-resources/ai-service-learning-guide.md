@@ -35,10 +35,10 @@ A comprehensive guide to understanding the **AskAide AI Service** -- its tech st
 | **PDF Parsing** | pypdfium2, python-docx | Extract text from PDFs and Word documents |
 | **Logging** | structlog, python-logging-loki | Structured logging and log shipping to Loki |
 | **Config** | pydantic-settings | Environment variable management and validation |
-| **HTTP Client** | httpx | Async HTTP requests |
-| **Utilities** | rapidfuzz, numpy | Fuzzy matching and numerical operations |
+| **HTTP Client** | requests, httpx | LLM and embedding calls (requests); keep-alive ping (httpx) |
+| **Utilities** | numpy | Numerical operations |
 | **Retry Logic** | tenacity | Retry decorators for external API calls |
-| **Streaming** | sse-starlette | Server-Sent Events for streaming responses |
+| **Streaming** | FastAPI `StreamingResponse` | Server-Sent Events for streaming responses |
 
 ---
 
@@ -80,7 +80,7 @@ ai-service/
 - db/
   - qdrant_db.py          # Qdrant vector database client
   - mongo_db.py           # MongoDB connection + CRUD helpers
-  - redis_db.py           # Redis pub/sub and caching
+  - redis_db.py           # Redis sessions and pub/sub
 - services/
   - upload_service.py       # Document ingestion (chunk, embed, store)
   - query_service.py        # Semantic search + RAG response generation
@@ -101,14 +101,14 @@ ai-service/
   - prompt.py             # LLM prompt templates
   - schema.py             # Pydantic request/response schemas
   - response_format.py    # Structured output formatting
-  - topic_search.py       # Topic-based document search
+  - topic_search.py       # Topic matching and de-duplication
   - ...                   # Various utilities
 ```
 
 ### Key Files to Know
 - `main.py` -- All FastAPI routes live here (upload, query, question generation, AI insights, education AI agent).
 - `config.py` -- All settings loaded from environment variables using Pydantic. Handles multiple embedding/LLM providers.
-- `services/shared.py` -- Important: Lazy singleton registry. Heavy objects (embedders, LLM clients) are NOT created at startup to save memory (512 MB limit on Render free tier).
+- `services/shared.py` -- Important: Lazy singleton registry. Each heavy object (embedder, Qdrant client, RAG system) is created only once per process to save memory (512 MB limit on Render free tier); they are warmed in the background after startup.
 - `db/qdrant_db.py` -- All Qdrant vector database operations (insert chunks, search, delete).
 - `db/mongo_db.py` -- MongoDB connection using PyMongo (not Mongoose, this is Python).
 - `services/llm_service.py` -- Factory that returns the correct LLM provider based on `LLM_PROVIDER` env var.
@@ -155,7 +155,7 @@ Pydantic is a data validation library. Pydantic Settings extends it to load `.en
 - Loading from environment variables (`Field(validation_alias="QDRANT_HOST")`)
 
 ### Redis
-Used for pub/sub messaging and potentially caching. Redis is an in-memory data store known for its speed.
+Used for the teacher agent's clarification sessions and for pub/sub messaging. Redis is an in-memory data store known for its speed.
 
 **What to learn:**
 - Key-value operations

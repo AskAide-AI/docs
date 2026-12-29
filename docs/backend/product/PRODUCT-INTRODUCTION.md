@@ -27,8 +27,8 @@ Think of it as a **personal tutor** that:
 |------|-------------|
 | **Students** | Practice questions, track their progress, see what they've mastered, challenge and invite friends |
 | **Teachers** | Bring a class in with a join link, create quizzes, monitor student performance, identify weak topics in the class |
-| **Schools** | Manage classes, sections, and teacher-student assignments |
-| **Parents** | View their linked child's learning progress |
+| **Schools** | Manage classes, sections and teacher-student assignments, plus fees, attendance, timetable, report cards, notices and transfer certificates |
+| **Parents** | View their linked child's learning progress, attendance, fees, report cards, notices and homework |
 
 ---
 
@@ -74,12 +74,12 @@ A bell in the app shows when friends play your challenge or join with your invit
 ┌──────────────────────────────────────────────────────────────────┐
 │  1. SETUP                                                        │
 │     Admin creates Classes (6th-12th) → Subjects → Chapters       │
-│     Teachers upload chapter PDFs                                 │
+│     Admin uploads chapter PDFs                                   │
 └────────────────────────────┬─────────────────────────────────────┘
                              ▼
 ┌──────────────────────────────────────────────────────────────────┐
 │  2. AI MAGIC                                                     │
-│     AI reads the PDFs and generates practice questions           │
+│     AI reads the PDFs; questions are generated on demand         │
 │     Questions are tagged by topic and difficulty                 │
 └────────────────────────────┬─────────────────────────────────────┘
                              ▼
@@ -121,6 +121,8 @@ Class (e.g., 10th Grade)
 | **MCQ** | Multiple Choice Questions | "What is 2+2? A) 3 B) 4 C) 5 D) 6" |
 | **Fill-in-the-Blank** | Type the correct answer | "The capital of France is ____" |
 
+Teacher question papers can also include assertion-reason, 2, 3 and 5 mark, and case-based questions.
+
 ---
 
 ## What Makes AskAide Different?
@@ -129,7 +131,7 @@ Class (e.g., 10th Grade)
 |---------------------------|------------|
 | Generic practice tests | AI generates questions from *your* syllabus |
 | Just shows a score | Shows *which topics* you don't understand |
-| Teachers manually create content | Teachers upload PDFs; AI does the rest |
+| Teachers manually create content | Chapter PDFs go in; AI writes the questions |
 | No class-level insights | Teachers see entire class performance at a glance |
 
 ---
@@ -161,18 +163,18 @@ For the technically curious:
 
 ## Key Workflows (User Journeys)
 
-### Workflow A — Content Creation (Admin/Teacher)
+### Workflow A — Content Creation (Admin)
 1. **Select context** — Admin picks a Class (e.g. "Grade 10") and Subject (e.g. "Physics").
 2. **Upload material** — Admin uploads a PDF for a new Chapter (e.g. "Kinematics").
-3. **AI processing** — Backend receives the PDF; the AI Service extracts text and generates initial questions, which are saved to the bank and tagged to the chapter.
+3. **AI processing** — Backend receives the PDF; the AI Service extracts the text and topics. Questions are generated when first needed, saved to the bank and tagged to the chapter.
 4. **Publication** — The chapter is now live for students.
 
 ### Workflow B — Student Practice Loop (endless practice)
 1. **Discovery** — Student browses their Class/Subject and sees progress on available chapters.
 2. **Session start** — Student clicks "Practice" on a chapter.
 3. **Batch request** — Frontend calls `GET /questions/batch/...`; backend returns immediately with existing questions plus a `status` field (`generating`, `failed`, or `mastered`). If no job exists, backend fires background AI generation (fire-and-forget).
-4. **Interaction** — Student answers; backend records each `UserAnswer`; frontend polls every 3–5s for new questions. `_dedupeNewQuestions()` prevents duplicates across re-generation.
-5. **Yield-based mastery** — When `lowYieldStreak` reaches `LOW_YIELD_LIMIT`, the chapter is marked `mastered`. **Prefetch:** when the remaining pool drops below `QUESTION_PREFETCH_AHEAD`, the next batch generates mid-session.
+4. **Interaction** — Student answers; backend records each `UserAnswer`; while questions are being generated the frontend polls every 5s. `_dedupeNewQuestions()` prevents duplicates across re-generation.
+5. **Yield-based mastery** — When `lowYieldStreak` reaches `LOW_YIELD_LIMIT`, the chapter is marked `mastered`. **Prefetch:** when the remaining pool drops to `QUESTION_PREFETCH_AHEAD` or fewer, the next batch generates mid-session.
 6. **Completion** — Session ends on stop or at a `contentComplete`/mastered state; on mastery the UI shows a celebration plus a session summary.
 
 ### Workflow C — Performance Monitoring
@@ -201,4 +203,4 @@ Backend engineering standards are codified as explicit team **Skills** to keep f
 
 ---
 
-*Last Updated: 2026-10-10 (merged with Backend Overview for PM on 2026-04-19)*
+*Last Updated: 2026-12-29 (merged with Backend Overview for PM on 2026-04-19)*

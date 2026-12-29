@@ -12,125 +12,38 @@ This document provides **CSS selectors** and flow information for automating the
 
 ## Component Type: HeadlessUI Listbox (NOT native `<select>`)
 
-The dropdowns use **[@headlessui/react](https://headlessui.com/) Listbox** components with custom React click handlers.
+The dropdowns are `ui/Dropdown`, a wrapper around `ui/Field` + `ui/Select`. `Select` is a **[@headlessui/react](https://headlessui.com/) Listbox**.
+
+The form is revealed step by step: only **Class** is on screen at first. **Subject** appears after a class is picked, **Chapter** after a subject, and **Question Type**, **Difficulty** and **Start Learning** after a chapter.
 
 ---
 
 ## CSS Selectors Configuration
 
 ```javascript
+const field = (label) => `.ui-field:has(> label:text-is("${label}"))`;
+
 const STUDY_CONFIG_SELECTORS = {
-  // ============================================
-  // CLASS DROPDOWN
-  // ============================================
-  classDropdown: {
-    // Container: Find by label text "Class"
-    container: 'div:has(> label:text("Class"))',
-    
-    // Trigger button (HeadlessUI Listbox.Button)
-    trigger: 'button.rounded-xl',  // First .rounded-xl button with "Select class" text
-    triggerByText: 'button:has-text("Select class")',
-    
-    // Dropdown options container (appears after click)
-    optionsList: '[role="listbox"]',
-    
-    // Individual option items
-    option: '[role="option"]',
-    
-    // Selected option has this child visible
-    selectedIndicator: 'svg.lucide-check',
-  },
+  classDropdown:        `${field('Class')} button`,         // placeholder "Select class"
+  subjectDropdown:      `${field('Subject')} button`,       // placeholder "Select subject"
+  chapterDropdown:      `${field('Chapter')} button`,       // placeholder "Choose a chapter"
+  questionTypeDropdown: `${field('Question Type')} button`, // default "Multiple Choice"
+  difficultyDropdown:   `${field('Difficulty')} button`,    // default "Easy"
 
-  // ============================================
-  // SUBJECT DROPDOWN  
-  // ============================================
-  subjectDropdown: {
-    container: 'div:has(> label:text("Subject"))',
-    trigger: 'button:has-text("Select subject")',
-    triggerDisabled: 'button:has-text("—")',  // When class not selected
-    optionsList: '[role="listbox"]',
-    option: '[role="option"]',
-  },
+  optionsList: '[role="listbox"]',       // appears after click
+  option: '[role="option"]',
+  selectedIndicator: 'svg.lucide-check', // inside the chosen option
 
-  // ============================================
-  // CHAPTER DROPDOWN
-  // ============================================
-  chapterDropdown: {
-    container: 'div:has(> label:text("Chapter"))',
-    trigger: 'button:has-text("Choose a chapter")',
-    triggerDisabled: 'button:has-text("Select subject first")',
-    optionsList: '[role="listbox"]',
-    option: '[role="option"]',
-  },
+  startButton: 'button:has-text("Start Learning")',
+  quickStart: 'button:has-text("Quick Start")', // returning users with a recent session
 
-  // ============================================
-  // QUESTION TYPE DROPDOWN
-  // ============================================
-  questionTypeDropdown: {
-    container: 'div:has(> label:text("Question Type"))',
-    trigger: 'button:has-text("Multiple Choice")',  // Default selected
-    optionsList: '[role="listbox"]',
-    option: '[role="option"]',
-    options: {
-      mcq: '[role="option"]:has-text("Multiple Choice")',
-      fillblanks: '[role="option"]:has-text("Fill in Blanks")',
-    }
-  },
-
-  // ============================================
-  // DIFFICULTY DROPDOWN
-  // ============================================
-  difficultyDropdown: {
-    container: 'div:has(> label:text("Difficulty"))',
-    trigger: 'button:has-text("Easy")',  // Default selected
-    optionsList: '[role="listbox"]',
-    option: '[role="option"]',
-    options: {
-      easy: '[role="option"]:has-text("Easy")',
-      medium: '[role="option"]:has-text("Medium")',
-      hard: '[role="option"]:has-text("Hard")',
-    }
-  },
-
-  // ============================================
-  // START BUTTON
-  // ============================================
-  startButton: {
-    enabled: 'button:has-text("Start Learning"):not([disabled])',
-    disabled: 'button:has-text("Start Learning")[disabled]',
-    selector: 'button:has-text("Start Learning")',
-    // Alternative: by gradient class
-    byClass: 'button.bg-gradient-to-r',
-  },
-
-  // ============================================
-  // QUESTION POLLING STATES (useQuestionPolling hook)
-  //   Returned states:
-  //     loading      → full-screen skeleton (initial load only)
-  //     isGenerating → inline spinner + typewriter messages
-  //     inlineError  → inline error bubble (mid-session, non-blocking)
-  //     error        → full-screen error (initial load failure)
-  //     mastered     → positive terminal (chapter tapped out)
-  //     generationStage → 'starting' | 'writing' | 'saving' | null (what the server is doing)
-  //     retryCount   → number of failed-generation retries attempted
-  //   Entry point: loadQuestions(isPolling)
-  //     true  → suppress full-screen loader (next-batch fetch)
-  //     false → show full-screen loader (initial load)
-  // ============================================
-  loading: {
-    configLoading: 'text="Setting up your study session..."',
-    spinner: 'svg.animate-spin',
-  },
-
-  // ============================================
-  // ERROR STATE
-  // ============================================
-  error: {
-    container: '[role="alert"]',
-    message: '[role="alert"] p',
-  }
+  configLoading: 'text="Setting up your study session..."',
+  spinner: 'svg.animate-spin',
+  errorMessage: '[role="alert"] p',
 };
 ```
+
+A subject with no chapters, and a chapter that is not ready, are listed with "(Coming Soon)" and cannot be picked.
 
 ---
 
@@ -156,7 +69,6 @@ The `useQuestionPolling` hook (see `src/hooks/useQuestionPolling.js`) drives que
 ## Batch Endpoint Response Format
 
 `GET /questions/batch/chapter/:chapterId/type/:type/difficulty/:difficulty/session/:sessionId`
-[`src/api/endpoints.js:37`]
 
 The endpoint is a **fast status check** — it NEVER blocks on AI generation. The batch result lives inside the standard envelope:
 
@@ -191,65 +103,27 @@ The endpoint is a **fast status check** — it NEVER blocks on AI generation. Th
 **UI treatment:** An inline celebration message with a Trophy icon: "🏆 You've mastered this selection!" plus a "Finish & see results" button.
 
 **Key behaviours:**
-- **Auto-reset:** `mastered` resets to `false` when `session.chapterId`, `session.difficulty`, or `session.questionType` changes (effect lives in the `useQuestionPolling` hook's cleanup `useEffect` at `src/hooks/useQuestionPolling.js:283-289`).
+- **Auto-reset:** `mastered` resets to `false` when `session.chapterId`, `session.difficulty`, or `session.questionType` changes (an effect in `useQuestionPolling`).
 - **Yield-based, not cap-based:** There is no `CONTENT_CAP` or fixed-number limit. Mastery is determined by the backend's yield-based exhaustion — the student gets every question the AI can generate for that selection.
 - **Edge case — pre-load mastery:** If the backend returns `mastered` before the student ever saw a question, the hook surfaces: "No questions are available for this selection yet. Please try again later." instead of the celebration banner.
 
 ---
 
-## Playwright-Specific Selectors
-
-```javascript
-const PLAYWRIGHT_SELECTORS = {
-  // By label text (most reliable)
-  classDropdown: {
-    trigger: 'div:has(label:text-is("Class")) button',
-    options: 'ul[role="listbox"] li[role="option"]',
-  },
-  
-  subjectDropdown: {
-    trigger: 'div:has(label:text-is("Subject")) button',
-    options: 'ul[role="listbox"] li[role="option"]',
-  },
-  
-  chapterDropdown: {
-    trigger: 'div:has(label:text-is("Chapter")) button',
-    options: 'ul[role="listbox"] li[role="option"]',
-  },
-  
-  questionType: {
-    trigger: 'div:has(label:text-is("Question Type")) button',
-  },
-  
-  difficulty: {
-    trigger: 'div:has(label:text-is("Difficulty")) button',
-  },
-  
-  startButton: 'button:has-text("Start Learning")',
-};
-```
-
----
-
 ## How to Select an Option Programmatically
-
-### Step-by-Step Flow:
 
 ```javascript
 // Playwright example
 async function selectDropdownOption(page, labelText, optionText) {
-  // 1. Find and click the dropdown trigger
-  const trigger = page.locator(`div:has(label:text-is("${labelText}")) button`);
-  await trigger.click();
-  
-  // 2. Wait for dropdown to appear
+  // 1. Open the dropdown
+  await page.click(`.ui-field:has(> label:text-is("${labelText}")) button`);
+
+  // 2. Wait for the list
   await page.waitForSelector('[role="listbox"]', { state: 'visible' });
-  
-  // 3. Click the desired option
-  const option = page.locator(`[role="option"]:has-text("${optionText}")`);
-  await option.click();
-  
-  // 4. Wait for dropdown to close
+
+  // 3. Click the option
+  await page.locator(`[role="option"]:has-text("${optionText}")`).click();
+
+  // 4. Wait for the list to close
   await page.waitForSelector('[role="listbox"]', { state: 'hidden' });
 }
 
@@ -266,22 +140,20 @@ await selectDropdownOption(page, 'Chapter', 'Light');
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  1. CLASS          2. SUBJECT         3. CHAPTER                │
-│  (required)   ──►  (enabled after) ──► (enabled after)          │
-│                    class selected      subject selected         │
+│  (always     ──►   (appears after ──► (appears after            │
+│   shown)            class)             subject)                 │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │  4. QUESTION TYPE      5. DIFFICULTY       6. START BUTTON      │
-│  (optional, default    (optional, default  (enabled when        │
-│   = mcq)                = Easy)             1,2,3 selected)     │
+│  (appears after        (appears after      (appears after       │
+│   chapter; mcq)         chapter; Easy)      chapter)            │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 > [!IMPORTANT]
-> **Subject dropdown is DISABLED until Class is selected.**
-> **Chapter dropdown is DISABLED until Subject is selected.**
-> **Start button is DISABLED until Class + Subject + Chapter are selected.**
+> A later field is not in the DOM until the earlier one is chosen, so wait for it to appear rather than to become enabled.
 >
 > On phones **Start Learning** is pinned above the bottom bar (position fixed), so scroll is not needed to reach it.
 
@@ -293,23 +165,12 @@ The config can arrive already filled in. Automation should check the trigger tex
 |--------|----------------|
 | Progress page "Start Learning" | `location.state.preselectConfig` |
 | Onboarding wizard | `location.state.preselectConfig` (`mcq` / `Easy` defaults) |
-| Joined class (`/join/:code`) or challenge results | `location.state.preselectConfig` |
+| Joined class (`/join/:code`) or challenge results | `location.state.preselectConfig` (`mcq` / `Medium`) |
+| **Practise these** on the results screen | `location.state.preselectConfig` (`Easy`) |
 | Chapter tried on `/try` before signup | `localStorage` key `askaide:tryChoice` (kept 24 h, read once by `Home.jsx` or the onboarding wizard, then cleared) |
+| Last pick on this browser (students without a school class list) | `localStorage`, via `utils/studyLastConfig.js` |
 
-To start from a blank config in a test, clear `askaide:tryChoice` first.
-
----
-
-## Disabled State Detection
-
-```javascript
-// Detect if dropdown is disabled
-const isDisabled = await page.locator('div:has(label:text-is("Subject")) button')
-  .evaluate(el => el.classList.contains('opacity-60') || el.classList.contains('cursor-not-allowed'));
-
-// Alternative: check for disabled attribute or aria-disabled
-const buttonDisabled = await page.locator('button:has-text("Select subject")').isDisabled();
-```
+To start from a blank config in a test, use a fresh browser context and an account with no earlier session.
 
 ---
 
@@ -318,22 +179,10 @@ const buttonDisabled = await page.locator('button:has-text("Select subject")').i
 | Action | Wait For |
 |--------|----------|
 | After page load | `text="Setting up your study session..."` disappears |
-| After selecting Class | Subject dropdown becomes enabled (no `opacity-60` class) |
-| After selecting Subject | Chapter dropdown becomes enabled |
-| After selecting Chapter | Start button loses `disabled` attribute |
-| After clicking Start | Session created + `QuestionPractice` component appears |
-
-```javascript
-// Example wait after class selection
-await page.click('div:has(label:text-is("Class")) button');
-await page.click('[role="option"]:has-text("10th")');
-
-// Wait for subject dropdown to be enabled
-await page.waitForFunction(() => {
-  const btn = document.querySelector('div:has(label:text-is("Subject")) button');
-  return btn && !btn.classList.contains('opacity-60');
-});
-```
+| After selecting Class | The Subject field appears |
+| After selecting Subject | The Chapter field appears |
+| After selecting Chapter | **Start Learning** appears |
+| After clicking Start | **Start Learning** disappears (session created, practice screen shown) |
 
 ---
 
@@ -342,53 +191,25 @@ await page.waitForFunction(() => {
 ```javascript
 async function startStudySession(page, config) {
   const { className, subject, chapter, questionType, difficulty } = config;
-  
-  // Navigate to study page
+
   await page.goto('/study');
-  
-  // Wait for configuration to load
   await page.waitForSelector('button:has-text("Select class")', { timeout: 10000 });
-  
-  // 1. Select Class
-  await page.click('div:has(label:text-is("Class")) button');
-  await page.waitForSelector('[role="listbox"]');
-  await page.click(`[role="option"]:has-text("${className}")`);
-  await page.waitForTimeout(300); // Animation settle
-  
-  // 2. Select Subject (wait for it to be enabled)
-  await page.waitForSelector('div:has(label:text-is("Subject")) button:not(.opacity-60)');
-  await page.click('div:has(label:text-is("Subject")) button');
-  await page.waitForSelector('[role="listbox"]');
-  await page.click(`[role="option"]:has-text("${subject}")`);
-  await page.waitForTimeout(300);
-  
-  // 3. Select Chapter
-  await page.waitForSelector('div:has(label:text-is("Chapter")) button:not(.opacity-60)');
-  await page.click('div:has(label:text-is("Chapter")) button');
-  await page.waitForSelector('[role="listbox"]');
-  await page.click(`[role="option"]:has-text("${chapter}")`);
-  await page.waitForTimeout(300);
-  
-  // 4. (Optional) Change Question Type
-  if (questionType && questionType !== 'mcq') {
-    await page.click('div:has(label:text-is("Question Type")) button');
-    await page.waitForSelector('[role="listbox"]');
-    await page.click(`[role="option"]:has-text("Fill in Blanks")`);
+
+  await selectDropdownOption(page, 'Class', className);
+  await selectDropdownOption(page, 'Subject', subject);
+  await selectDropdownOption(page, 'Chapter', chapter);
+
+  // Optional: change the defaults
+  if (questionType === 'fillblanks') {
+    await selectDropdownOption(page, 'Question Type', 'Fill in Blanks');
   }
-  
-  // 5. (Optional) Change Difficulty
   if (difficulty && difficulty !== 'Easy') {
-    await page.click('div:has(label:text-is("Difficulty")) button');
-    await page.waitForSelector('[role="listbox"]');
-    await page.click(`[role="option"]:has-text("${difficulty}")`);
+    await selectDropdownOption(page, 'Difficulty', difficulty);
   }
-  
-  // 6. Click Start Learning
-  await page.waitForSelector('button:has-text("Start Learning"):not([disabled])');
-  await page.click('button:has-text("Start Learning")');
-  
-  // 7. Wait for session to start (question practice component)
-  await page.waitForSelector('[data-testid="question-practice"]', { timeout: 30000 });
+
+  const start = page.locator('button:has-text("Start Learning")');
+  await start.click();
+  await start.waitFor({ state: 'hidden', timeout: 30000 });
 }
 ```
 
@@ -398,9 +219,9 @@ async function startStudySession(page, config) {
 
 | Behaviour | Detail |
 |-----------|--------|
-| Answer saving | Each answer is sent on its own (`POST /user-answers/batch` with one answer) right after it is given. A failed save goes to `localStorage.unsyncedAnswers` and is retried when `Home` mounts or the next session starts. |
+| Answer saving | Each answer is sent on its own (`POST /user-answers/batch` with one answer) right after it is given. A failed save goes to `localStorage.unsyncedAnswers` and is retried when `Home` mounts, the next session starts or the connection returns. |
 | Tab or app switch | No dialog. Switching tabs does not interrupt the test flow. |
-| In-app navigation | Clicking the Navbar, BottomNav or mobile menu during a session opens the "leave session?" `ConfirmDialog`. |
+| In-app navigation | Clicking the Navbar, sidebar, BottomNav or mobile menu during a session opens the "leave session?" `ConfirmDialog`. |
 | Leaving without End Session | The session is ended for the student: `PATCH /sessions/:id/end` on in-app navigation, or a `keepalive` fetch on `pagehide` when the tab closes. Sessions with no answers are not ended. |
 | Practice tour | Starts after the first answer (about 1.8 s later), not when the session loads. It draws no dimming overlay, so the answer buttons stay clickable; automation can still dismiss it. |
 | Wrong answer | The answer panel (`data-testid="answer-panel"`) shows the verdict and the full explanation, with **Next** pinned below it; focus moves to **Next**. The session does not advance until **Next** is pressed. A right answer advances by itself after 1.5 s. |
@@ -435,35 +256,24 @@ async function startStudySession(page, config) {
 
 ## HeadlessUI Listbox DOM Structure
 
+Simplified:
+
 ```html
-<!-- Dropdown Container -->
-<div class="relative">
-  <label class="...">Class</label>
-  
-  <!-- Listbox wrapper -->
-  <div class="relative mt-1">
-    
-    <!-- Trigger Button (Listbox.Button) -->
-    <button class="rounded-xl bg-white dark:bg-slate-800 py-2.5 pl-4 pr-10 ...">
-      <span class="block truncate">Select class</span>
-      <span class="...">
-        <svg><!-- ChevronDown icon --></svg>
-      </span>
+<div class="ui-field">
+  <label class="ui-label">Class</label>
+  <div class="ui-select">
+    <label class="ui-sr-only">Class</label>
+    <button class="ui-input ui-select__button">
+      <span class="ui-select__value ui-select__value--placeholder">Select class</span>
+      <svg><!-- ChevronDown --></svg>
     </button>
-    
-    <!-- Options List (Listbox.Options) - appears on click.
-         Inline style max-height: 280px, tall enough for all 7 classes
-         (6th–12th) without an inner scroll. -->
-    <ul role="listbox" style="position: absolute; z-index: 50; max-height: 280px; overflow-y: auto; ...">
-      
-      <!-- Individual Option (Listbox.Option) -->
-      <li role="option" class="cursor-pointer select-none py-2.5 pl-10 pr-4 ...">
-        <span class="block truncate">10th</span>
-        <!-- Check icon if selected -->
-        <span class="..."><svg class="lucide-check">...</svg></span>
+
+    <!-- appears on click; flips above the button when there is more room there -->
+    <ul role="listbox" class="ui-select__options">
+      <li role="option" class="ui-select__option">
+        <span>10th</span>
+        <!-- on the selected option: <svg class="lucide-check ui-select__check"> -->
       </li>
-      
-      <!-- More options... -->
     </ul>
   </div>
 </div>
@@ -475,7 +285,7 @@ async function startStudySession(page, config) {
 
 | Component | Path |
 |-----------|------|
-| Dropdown (HeadlessUI) | `src/components/ui/Dropdown.jsx` |
+| Dropdown / Select | `src/components/ui/Dropdown.jsx`, `src/components/ui/Select.jsx` |
 | StudyConfig | `src/components/study/StudyConfig.jsx` |
 | Home | `src/components/study/Home.jsx` |
 | QuestionPractice | `src/components/study/QuestionPractice.jsx` |

@@ -42,7 +42,7 @@ FastAPI route → Pydantic validation → Service class → LLM/Database → Res
 | TopicSyncService | `services/topic_sync_service.py` | Sync Qdrant→MongoDB topic entries |
 
 ### Advanced AI Submodule (`services/ai/`)
-Implemented but not yet exposed via HTTP endpoints:
+Not exposed via HTTP endpoints, and not runnable as-is (their LLM calls use a `generate()` method the current providers do not have):
 - `AIOrchestrator` — unified AI interface
 - `AdaptiveQuestionGenerator` / `QuizBuilder` — adaptive assessments
 - `ConceptDependencyGraph` / `CurriculumBuilder` — curriculum mapping

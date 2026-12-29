@@ -13,11 +13,11 @@ sidebar_position: 90
 
 ## 1. Introduction
 
-AskAideAI is a **MERN stack** (MongoDB, Express, React, Node.js) based EdTech platform designed to revolutionize how students practice and learn. The platform leverages AI-powered question generation, adaptive learning paths, and comprehensive analytics to deliver personalized education at scale.
+AskAideAI is a **MERN stack** (MongoDB, Express, React, Node.js) based EdTech platform designed to revolutionize how students practice and learn. The platform leverages AI-powered question generation, and comprehensive analytics to deliver personalized education at scale.
 
 ### 🎯 Core Value Proposition
 - **AI-Powered Practice**: Dynamically generated questions based on curriculum and student level
-- **Adaptive Learning**: Difficulty adjusts based on student mastery
+- **Practice at your level**: The student picks Easy, Medium or Hard (difficulty does not yet adjust itself)
 - **Comprehensive Analytics**: Detailed progress tracking for students, parents, and teachers
 - **School Integration**: B2B model supporting multiple schools with centralized management
 
@@ -44,7 +44,7 @@ AskAideAI is a **MERN stack** (MongoDB, Express, React, Node.js) based EdTech pl
 | **Node.js + Express** | API server |
 | **MongoDB (Mongoose)** | Database with ODM |
 | **JWT + Bcrypt** | Authentication & password hashing |
-| **Nodemailer** | Email services (OTP, password reset) |
+| **Transactional email** | Sign-up confirmation, password reset and email-change codes |
 | **External AI Service** | Question generation & insights |
 
 ---
@@ -64,7 +64,8 @@ src/
 │   ├── referral.api.js    # Refer & Earn
 │   ├── teacherClass.api.js # Teacher class links
 │   ├── notification.api.js # Notification bell
-│   ├── ...                # 20 *.api.js modules in all
+│   ├── boardSprint.api.js # Board Sprint papers and payment
+│   ├── ...                # 21 *.api.js modules in all
 │   └── index.js           # Barrel export
 │
 ├── components/
@@ -120,6 +121,7 @@ src/
 │   │   ├── PyqPage.jsx    # CBSE previous-year papers (index, class, subject)
 │   │   └── FeedbackForm.jsx
 │   │
+│   ├── board-sprint/      # Board Sprint answers, buy card, parent pay
 │   ├── teacher/           # Teacher analytics, class links, AI generator, quizzes
 │   ├── school-ops/        # Fees, attendance, timetable, gradebook, TC, notices, logins, promotion, import, print pages
 │   ├── ui/                # Shared components (Button, Field, Modal, Tabs, ...)
@@ -147,7 +149,7 @@ src/
 ├── constants/             # App constants (badges, fonts)
 ├── utils/                 # Helpers (analytics, attribution, tryChoice, ...)
 ├── styles/                # tokens.css, components.css, themes/ (light, dark, notebook)
-└── __tests__/             # Vitest files (129)
+└── __tests__/             # Vitest files (177)
 ```
 
 ---
@@ -204,7 +206,7 @@ src/
 | Relation View | ✅ Done | Visualize school relationships |
 | Chapter-Topic View | ✅ Done | See AI-processed chapters & topics |
 
-### E. Role-Based Dashboards ⚠️ **Partially Implemented**
+### E. Role-Based Dashboards ✅ **Implemented**
 
 | Feature | Status | Description |
 |---------|--------|-------------|
@@ -224,6 +226,7 @@ src/
 | CTAs | ✅ Done | Trial, Demo, Sign Up flows |
 | Social Proof | ✅ Done | Live statistics and trust elements |
 | Company Pages | ✅ Done | About, Pricing, How it works |
+| Exam Pages | ✅ Done | CBSE previous-year papers, sample papers, syllabus, date sheet, Board Sprint |
 
 ### G. User Experience ✅ **Implemented**
 
@@ -250,7 +253,6 @@ src/
 | Feature | Status | Description |
 |---------|--------|-------------|
 | Public Paper Gen | ✅ Done | Free paper generation for leads |
-| WhatsApp Delivery| ✅ Done | Automated PDF delivery via WhatsApp |
 
 ### J. Sharing & Referral ✅ **Implemented**
 

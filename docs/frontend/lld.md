@@ -6,7 +6,7 @@ sidebar_position: 40
 
 # Frontend — Low-Level Design
 
-> **Verified against:** `frontend` @ `75ce259` (main), 2026-09-26; routing, shell, API layer, token refresh, study session, SEO, hooks, storage and testing re-checked at `c2aa6a2`, 2026-10-10. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md).
+> **Verified against:** `frontend` @ `75ce259` (main), 2026-09-26; routing, shell, API layer, token refresh, study session, SEO, hooks, storage and testing re-checked at `c2aa6a2`, 2026-10-10; re-checked against main on 2026-12-29. See also: [System HLD](../reference/hld.md), [Architecture](./architecture.md).
 
 All paths below are relative to the Frontend repo root. Claims that could not be confirmed from code are marked "(not verified)".
 
@@ -24,7 +24,7 @@ The Frontend is a single-page React application that serves every AskAide AI use
 | SEO | Yes | Build-time prerendering of public routes, per-page meta, JSON-LD, sitemap |
 | Offline and PWA | Partial | Workbox service worker, offline banner, local retry queues for answers |
 | In-app notifications | Yes | Bell, panel and toast over `/notifications`, polled every 60 s |
-| Analytics | Yes | Microsoft Clarity (`src/utils/clarity.js`) plus a second script injected by `index.html` |
+| Analytics | Yes | Microsoft Clarity (`src/utils/clarity.js`), a second script injected by `index.html`, and a small funnel-event layer (`src/utils/analyticsEvents.js`) |
 
 Out of scope: business rules, grading, question generation, persistence (all Backend or AI Service).
 
@@ -38,20 +38,22 @@ Out of scope: business rules, grading, question generation, persistence (all Bac
 | Routing | `react-router-dom` | ^7.5.2 | `BrowserRouter`, nested `Routes`, `StaticRouter` in prerender |
 | State | `@reduxjs/toolkit`, `react-redux` | ^2.7.0, ^9.2.0 | 4 slices (section 6) |
 | HTTP | `axios` | ^1.6.7 | Shared instance `src/api/axios.js` |
-| Forms | `react-hook-form` | ^7.56.3 | 10 files (auth, profile and admin CRUD forms) |
+| Forms | `react-hook-form` | ^7.56.3 | 19 files (auth, profile and admin CRUD forms among them) |
 | Validation | (none) | n/a | `zod` had no imports and was removed on 2026-11-19; forms use `react-hook-form` rules |
 | Head / SEO | `react-helmet-async` | ^2.0.5 | `SEOHead` and JSON-LD components |
-| Toasts | `react-hot-toast` | ^2.5.2 | 47 files import it |
-| UI primitives | `@headlessui/react` | ^1.7.18 | `src/components/ui/Dropdown.jsx` (Listbox) |
-| Icons | `lucide-react` | ^0.344.0 | About 137 files |
+| Toasts | `react-hot-toast` | ^2.5.2 | 91 files import it |
+| UI primitives | `@headlessui/react` | ^1.7.18 | Behind `src/components/ui` (Listbox, Dialog, Tabs) |
+| Icons | `lucide-react` | ^0.344.0 | About 177 files |
 | Charts | `recharts` | ^3.8.1 | Admin overview metrics only |
 | Markdown | `react-markdown`, `remark-gfm` | ^10.1.0, ^4.0.1 | AI chat bubbles, AI insights, blog posts |
 | Tours | `react-joyride` | ^3.1.0 | `src/components/tour/AppTour.jsx` |
 | Google sign-in | `@react-oauth/google` | ^0.13.5 | Only mounted when `VITE_GOOGLE_CLIENT_ID` is set, and only on screens with a Google button. Buttons go through `auth/FitGoogleLogin.jsx`, which mounts the provider. |
 | QR codes | `qrcode.react` | ^4.2.0 | Class-link QR in `teacher/TeacherClassLinks.jsx` |
 | Analytics | `@microsoft/clarity` | ^1.0.2 | `src/utils/clarity.js` |
-| PDF | `jspdf` | ^4.2.1 | Dynamic `import('jspdf')` in `PublicPaperGenerator.jsx` only; papers embed a DejaVu Serif Condensed subset (`public/fonts/paper/`) so symbols print correctly |
-| Word export | `docx` | 9.8.1 | Lazy; the editable Word question paper | |
+| PDF | `jspdf` | ^4.2.1 | Loaded on demand in `question-paper/paper/paperPdf.js`; papers embed a DejaVu Serif Condensed subset (`public/fonts/paper/`) so symbols print correctly |
+| Word export | `docx` | 9.8.1 | Lazy; the editable Word question paper |
+| Maths | `katex` | ^0.16.47 | Board Sprint answers |
+| Spreadsheet import | `read-excel-file` | ^9.3.14 | School Ops student import |
 | Build | `vite`, `@vitejs/plugin-react` | ^5.4.18, ^4.4.0 | Bundler and dev server (port 5173) |
 | SEO build | `vite-prerender-plugin` | ^0.5.13 | Static HTML for public routes |
 | PWA | `vite-plugin-pwa` | ^1.2.0 | Workbox service worker |
@@ -69,6 +71,7 @@ Out of scope: business rules, grading, question generation, persistence (all Bac
 | `sitemap` | `node scripts/generate-sitemap.mjs` | Also writes `_redirects` (trailing-slash 301s plus rewrites for app routes) |
 | `content` | `node scripts/generate-chapter-content.mjs` | **Manual.** Snapshots public question previews into `src/data/chapter-content.generated.js`. Not part of `build`. |
 | `test`, `test:watch` | `vitest run`, `vitest` | |
+| `smoke:theme` | `node scripts/theme-smoke.mjs` | Theme smoke check |
 | `lint` | `eslint .` | |
 | `preview` | `vite preview` | |
 | `server`, `dev:server` | `node server/index.js` | Legacy. No `server/` directory exists. |
@@ -81,12 +84,12 @@ Out of scope: business rules, grading, question generation, persistence (all Bac
 | `vitePrerenderPlugin` | `renderTarget: '#root'`, `additionalPrerenderRoutes` = `PUBLIC_ROUTES` minus `/` | Entry is the `<script prerender>` tag in `index.html` pointing at `src/prerender.jsx` |
 | `cleanup-jsdom` | `closeBundle` (order `pre`) deletes `global.document/window/navigator` | Removes the Node polyfills set by `src/prerender.jsx` |
 | `remove-prerender-script` | `transformIndexHtml` regex | Strips the prerender script tag from the shipped HTML |
-| `VitePWA` | `registerType: 'autoUpdate'`, `manifest: false` (uses `public/manifest.json`) | Precache `**/*.{js,css,ico,png,svg,woff2}` (includes the self-hosted fonts) plus 2 runtime caches (section 9.6) |
+| `VitePWA` | `registerType: 'autoUpdate'`, `manifest: false` (uses `public/manifest.json`) | Precache `**/*.{js,css,ico,png,svg,woff2}` minus heavy or rarely used chunks, plus 3 runtime caches (section 9.6) |
 | `define` | `process.env` = only `VITE_*` keys of the build environment | No `process.env` reads exist in `src/` |
 | `resolve.alias` | `decode-named-character-reference` pinned to its `index.js` | Build workaround for a markdown dependency (reason not verified) |
 | `esbuild` | `loader: 'jsx'` for `src/**/*.js(x)` | Allows JSX in `.js` files |
 | `optimizeDeps.exclude` | `lucide-react` | |
-| `build.rollupOptions.output.manualChunks` | `react-vendor` (react, react-dom, react-router-dom), `redux-vendor` (RTK, react-redux), `ui-vendor` (lucide-react, headlessui) | Long-term cacheable vendor chunks |
+| `build.rollupOptions.output.manualChunks` | `react-vendor` (react, react-dom, react-router-dom), `redux-vendor` (RTK, react-redux), `ui-vendor` (lucide-react, Headless UI core) | Long-term cacheable vendor chunks |
 | `build.chunkSizeWarningLimit` | 500 (KB) | |
 | `build.sourcemap` | `false` | No production source maps |
 | `test` | `globals: true`, `environment: 'jsdom'`, `setupFiles: ['./src/setupTests.js']` | Vitest config lives here |
@@ -97,11 +100,11 @@ There are no path aliases for app code (imports are relative, e.g. `'../../api'`
 
 | Item | Fact |
 |---|---|
-| Source files | 206 `.jsx`, 74 `.js` (includes tests and data), 1 `.ts` (`src/vite-env.d.ts`), 0 `.tsx` |
+| Source files | 444 `.jsx`, 200 `.js` (includes tests and data), 1 `.ts` (`src/vite-env.d.ts`), 0 `.tsx` |
 | TypeScript | `tsconfig.app.json` is strict with `noEmit`. No type-check script. Only `vite.config.ts` is TS. |
-| Tailwind | `tailwind.config.js`: `darkMode: 'class'`, content `./index.html` + `./src/**/*.{js,ts,jsx,tsx}`, custom font families, no plugins |
-| Theme tokens | 77 CSS custom properties in `src/index.css`, defined under `:root` / `:root.light` and `:root.dark` |
-| Fonts | Fraunces, Inter Tight, JetBrains Mono, self-hosted as variable woff2 files in `public/fonts/` (Fontsource builds, OFL). `index.html` preloads the four latin files and declares `@font-face`; latin-ext files load only when a page uses those glyphs. Constants in `src/constants/fonts.js`. |
+| Tailwind | `tailwind.config.js`: content `./index.html` + `./src/**/*.{js,ts,jsx,tsx}`, palette locked to theme tokens, no working `dark:` variant, fonts as tokens |
+| Theme tokens | CSS custom properties in `src/styles/themes/{light,dark,notebook}.css` (selected by `data-theme`), shared ones in `src/styles/tokens.css` |
+| Fonts | Fraunces, Inter Tight, JetBrains Mono, self-hosted as variable woff2 files in `public/fonts/` (Fontsource builds, OFL). `index.html` preloads the four latin files and declares `@font-face`; latin-ext files load only when a page uses those glyphs. Constants in `src/constants/fonts.js`. The Notebook theme adds Kalam. |
 | SSR | None at runtime. Build-time prerender only (section 9.5). |
 
 ## 3. Code structure
@@ -113,11 +116,16 @@ src/
 ├── prerender.jsx          build-time renderToString for public routes
 ├── prerender_routes.js    static routes + curriculum routes to prerender
 ├── seo.config.js          site-wide SEO defaults, generatePageSEO()
-├── index.css              Tailwind layers + theme CSS variables
+├── index.css              Tailwind layers + global styles
+├── styles/                tokens.css, components.css, themes/
+├── theme/                 theme registry and helpers
 ├── setupTests.js          jest-dom for Vitest
-├── __tests__/             52 Vitest files (flat)
-├── api/                   axios instance, endpoints, 20 *.api.js modules, barrel
+├── __tests__/             177 Vitest files (flat)
+├── api/                   axios instance, endpoints, 21 *.api.js modules, barrel
 ├── components/
+│   ├── ads/               AdSlot
+│   ├── board-sprint/      buy card, question card, parent pay page
+│   ├── school-ops/        fees, attendance, timetable, gradebook, TC, notices, logins, print/
 │   ├── admin/             SuperAdmin tabs (CRUD, upload, feedback, campaigns, system/ AI System)
 │   │   └── overview/      metrics panels, NewUsersPanel, UserDetailDrawer, DatePicker
 │   ├── ai-agent/          floating teacher AI chat widget (SSE streaming)
@@ -129,7 +137,7 @@ src/
 │   ├── layout/            Navbar, AppSidebar, BottomNav, MobileMenu, GuestMobileCTA
 │   ├── notifications/     NotificationBell, NotificationCenter, NotificationToaster
 │   ├── pages/             route pages (landing, SEO, challenge, join, referral, profile, ...)
-│   │   └── info/          About, Pricing, How it works + InfoLayout
+│   │   └── info/          About, Pricing, How it works, Trust, Contact, Editorial policy, Updates, Delete account + InfoLayout
 │   ├── profile/           NameEditor, EmailChanger
 │   ├── principal/         Principal analytics screens + shared tabs
 │   ├── progress/          SubjectSummary, ChapterList, ChapterDetailView (AI insights)
@@ -139,15 +147,16 @@ src/
 │   ├── study/             /study practice flow
 │   ├── teacher/           teacher analytics, class links, report, certificate, AI generator, quiz authoring, shared/
 │   ├── tour/              AppTour (react-joyride)
-│   └── ui/                Dropdown, RangeSlider
+│   └── ui/                shared primitives (Button, Field, Modal, Select, ...)
 ├── config/                navItems.js (role nav model), tourSteps.js
 ├── constants/             badges.js, fonts.js
 ├── contexts/              ThemeContext, SoundContext
-├── data/                  curriculum.static.js, chapter-topics.js, chapter-content.generated.js
-├── hooks/                 10 custom hooks + index.js barrel
+├── buddy/                 Pixel Buddy mascot (sign-in screen)
+├── data/                  curriculum.static.js, chapter content, previous-year and sample paper lists, syllabus, date sheet, Board Sprint papers
+├── hooks/                 14 custom hooks + index.js barrel
 ├── mocks/                 teacherData.js (used)
 ├── store/                 index.js + slices/ (auth, profile, session, aiAgent)
-└── utils/                 clarity, displayName, jsonld, text, timeAgo, acquisition, pendingChallenge, tryChoice
+└── utils/                 clarity, analytics, jsonld, acquisition, push, Board Sprint and other helpers
 ```
 
 | Folder | Responsibility |
@@ -191,16 +200,18 @@ flowchart TD
 
 | Element | Shown when |
 |---|---|
-| `Navbar` | Not on `/login` or `/signup`, and the sidebar is not shown |
-| `AppSidebar` (desktop) | A user is loaded and the path is in `AUTH_PATHS` (`/study`, `/dashboard`, `/profile`, `/settings`, `/progress`, `/quizzes`, `/quiz`, `/parent`, `/teacher`, `/principal`, `/admin`, `/question-paper`, `/referral`). Content is offset by the CSS variable `--app-sidebar-width`, which `AppSidebar` sets in a layout effect. |
-| `BottomNav` (mobile) | Path is not public (see `PUBLIC_ROUTES` plus the prefixes `/update-password/`, `/student/`, `/class/`, `/blog/`, `/join/`, and `/c/` except `/c/:code/results`) |
+| `Navbar` | Not on `/login`, `/signup` or `/print/*`, and the sidebar is not shown |
+| `AppSidebar` (desktop) | A user is loaded and the path is in `AUTH_PATHS` (`/study`, `/dashboard`, `/profile`, `/settings`, `/progress`, `/quizzes`, `/quiz`, `/parent`, `/teacher`, `/principal`, `/admin`, `/school-ops`, `/question-paper`, `/referral`, `/suggestions`, `/whats-new`). Content is offset by the CSS variable `--app-sidebar-width`, which `AppSidebar` sets in a layout effect. |
+| `BottomNav` (mobile) | Path is not public and not `/print/*` (public: `PUBLIC_ROUTES` plus prefixes such as `/update-password/`, `/verify-email/`, `/student/`, `/class/`, `/blog/`, `/cbse-…`, `/board-sprint`, `/join/`, and `/c/` except `/c/:code/results`) |
 | `GuestMobileCTA` | Public path, no user, and not a challenge or join page |
-| `MobileMenu` | Everywhere except `/login` and `/signup` |
-| `AIAssistantWidget` | Non-public paths, except challenge (`/c/...`) and join (`/join/...`) pages. The widget itself renders nothing unless `accountType` is `Teacher` or `SuperAdmin`. |
-| `FirstRunGate` | Non-public paths with a user, except challenge and join pages. Shows onboarding to first-time students only. |
-| `NotificationToaster`, `NotificationCenter` | A user is loaded (any path). One panel for every bell (section 5.8). |
+| `MobileMenu` | Everywhere except `/login`, `/signup` and `/print/*` |
+| `AIAssistantWidget` | Non-public paths, except challenge (`/c/...`), join (`/join/...`) and print pages. The widget itself renders nothing unless `accountType` is `Teacher` or `SuperAdmin`. |
+| `FirstRunGate` | Non-public paths with a user, except challenge, join and print pages. Shows onboarding to first-time students only. |
+| `NotificationToaster`, `NotificationCenter` | A user is loaded (any path except `/print/*`). One panel for every bell (section 5.8). |
 | Tab title (`SEOHead`, `noindex`) | Paths in `AUTH_PATHS`: `<Page> \| AskAide` from the first matching prefix in `APP_TITLES` |
 | Offline banner | `navigator.onLine` is false (window `online`/`offline` listeners) |
+| `EmailVerifyBanner` | App pages while `user.emailVerified === false` |
+| `BuddyHost` | Mounted always; shows only on screens in `BUDDY_ROUTES` |
 
 Public-route matching strips one trailing slash first, because prerendered URLs end in `/`. The Toaster moves to bottom-center when the viewport is narrower than 768 px.
 
@@ -209,7 +220,7 @@ Public-route matching strips one trailing slash first, because prerendered URLs 
 | Guard | File | Logic |
 |---|---|---|
 | `ProtectedRoute` | `src/components/auth/ProtectedRoute.jsx` | If `state.auth.token` is falsy, redirect to `/login` with `state.from = location`. The token is not decoded, so expiry is not checked here. |
-| `RoleProtectedRoute` | `src/components/auth/RoleProtectedRoute.jsx` | No token: redirect to `/login`. Token but no `profile.user`: spinner. `user.accountType` not in `allowedRoles`: `toast.error` and redirect to `/`. |
+| `RoleProtectedRoute` | `src/components/auth/RoleProtectedRoute.jsx` | No token: redirect to `/login`. Token but no `profile.user`: spinner. `getAccountType(user)` not in `allowedRoles`: `toast.error` and redirect to `/`. |
 
 Roles are the `accountType` values `SuperAdmin`, `Teacher`, `Principal` and `Parent`. Students may have no `accountType`. `getAccountType()` in `src/config/navItems.js` treats a missing value as `Student`.
 
@@ -229,7 +240,7 @@ flowchart TD
   ROLE -->|no| HOME["toast error + redirect /"]
   ROLE -->|yes| RENDER
   ROLE -.-> R1["/admin: SuperAdmin"]
-  ROLE -.-> R2["/teacher/*: SuperAdmin, Teacher, Parent"]
+  ROLE -.-> R2["/teacher/*: SuperAdmin, Teacher"]
   ROLE -.-> R3["/principal/*: SuperAdmin, Principal"]
   ROLE -.-> R4["/parent/*: SuperAdmin, Parent"]
   ROLE -.-> R5["/question-paper routes: SuperAdmin, Teacher"]
@@ -237,7 +248,7 @@ flowchart TD
 
 ### 4.4 Lazy loading
 
-Every route-level component in `App.jsx` is `React.lazy()` behind one `Suspense` with a `PageLoader` fallback (43 lazy route components plus `AIAssistantWidget` and `FirstRunGate`). The guards, layout components, `ErrorBoundary` and `SEOHead` are imported eagerly. Second-level splitting exists only in `PrincipalDashboard.jsx`, which lazy-loads its 6 screens. `TeacherDashboard` and `AdminDashboard` import their children eagerly, so each dashboard is one chunk.
+Every route-level component in `App.jsx` is `React.lazy()` behind one `Suspense` with a `PageLoader` fallback (90 lazy route components, School Ops screens included, plus `AIAssistantWidget` and `FirstRunGate`). The guards, layout components, `ErrorBoundary` and `SEOHead` are imported eagerly. Second-level splitting exists only in `PrincipalDashboard.jsx`, which lazy-loads its 7 screens. `TeacherDashboard` and `AdminDashboard` import their children eagerly, so each dashboard is one chunk.
 
 ### 4.5 Route groups
 
@@ -245,19 +256,23 @@ Full per-route detail: [Pages and Routes](./development/pages-and-routes.md).
 
 | Group | Paths | Guard | Layout |
 |---|---|---|---|
-| Marketing | `/`, `/try`, `/for-schools`, `/free-paper-generator`, `/about`, `/pricing`, `/how-it-works`, `/trust`, `/blog`, `/blog/:slug`, `/feedback`, `/privacy-policy`, `/terms-of-service` | none | Navbar, prerendered |
+| Marketing | `/`, `/try`, `/for-schools`, `/free-paper-generator`, `/about`, `/pricing`, `/how-it-works`, `/trust`, `/contact`, `/editorial-policy`, `/updates`, `/delete-account`, `/blog`, `/blog/:slug`, `/feedback`, `/privacy-policy`, `/terms-of-service` | none | Navbar, prerendered |
 | CBSE previous-year papers | `/cbse-previous-year-question-papers`, `…/:classSlug`, `…/:classSlug/:subjectSlug` (`PyqPage`) | none | Navbar, prerendered (23 pages) |
+| Board exam pages | `/cbse-sample-papers`, `/cbse-syllabus`, `/cbse-date-sheet` and their class/subject paths | none | Navbar, prerendered |
+| Board Sprint | `/board-sprint`, `/board-sprint/:paperId`, `/board-sprint/pay/:code` | none | Navbar; pay links not prerendered |
 | Challenges and class links | `/c/:code`, `/join/:code` (public); `/c/:code/results` (`ProtectedRoute`) | as listed | Navbar; no onboarding, assistant or guest CTA bar |
 | SEO curriculum | `/class/:classId`, `/class/:classId/subject/:subjectId`, `/class/:classId/subject/:subjectId/chapter/:chapterId` | none | Navbar, prerendered |
 | Auth | `/login`, `/signup`, `/forgot-password`, `/update-password/:id`, `/verify-email/:token` | none | No Navbar on login/signup. `/signup` is prerendered with noindex. `/login` is not prerendered. |
 | Public profile | `/student/:userId` | none | noindex |
-| Student app | `/study`, `/dashboard`, `/progress`, `/profile`, `/settings`, `/referral`, `/suggestions`, `/whats-new` | `ProtectedRoute` | Sidebar, except `/suggestions` and `/whats-new`, which are not in `AUTH_PATHS` and keep the Navbar |
+| Student app | `/study`, `/dashboard`, `/progress`, `/profile`, `/settings`, `/referral`, `/suggestions`, `/whats-new` | `ProtectedRoute` | Sidebar |
 | Quizzes | `/quizzes`, `/quiz/:quizId/attempt/:attemptId`, `/quiz/result/:attemptId`, `/quiz/history` | `ProtectedRoute` | Sidebar |
 | Teacher | `/teacher/*` (nested routes in `TeacherDashboard.jsx`, incl. `classes`, `classes/:id/report`, `certificate`) | Role | Sidebar |
 | Question papers | `/question-paper`, `/question-paper/preview/:paperId`, `/question-paper/history` | Role | Sidebar |
-| Principal | `/principal/*` (nested, `index`, `classes`, `subjects`, `teachers`, `students`, `student/:studentId`) | Role | Sidebar |
+| Principal | `/principal/*` (nested, `index`, `overview`, `classes`, `subjects`, `teachers`, `students`, `student/:studentId`) | Role | Sidebar |
 | Parent | `/parent/*` (single screen, no nested routes) | Role | Sidebar |
 | Admin | `/admin` (tabbed, no sub-routes) | Role | Sidebar |
+| School Ops | `/school-ops/*` (nested per job) | Role | Sidebar |
+| Print | `/print/*` | Role | No app chrome |
 | Fallback | `*` | none | `NotFound` |
 
 `ErrorBoundary` additionally wraps `/study`, `/dashboard`, all quiz routes, and all role routes.
@@ -271,7 +286,7 @@ Full per-route detail: [Pages and Routes](./development/pages-and-routes.md).
 | Route containers | `study/Home.jsx`, `dashboard/Dashboard.jsx`, `teacher/TeacherSubjectDashboard.jsx`, `student/quiz/QuizAttempt.jsx`, `dashboard/AdminDashboard.jsx` | Fetch in `useEffect` by calling `*.api.js` functions directly, keep results in local `useState`, and select `profile.user` from Redux. There is no data-fetching cache library (no React Query or SWR). |
 | Feature sections | `study/QuestionPractice.jsx`, `admin/FeedbackInbox.jsx`, `admin/overview/NewUsersPanel.jsx` | Stateful, own their API calls and toasts |
 | Presentational | `study/CurrentQuestion.jsx`, `study/QuestionHistoryItem.jsx` (the only `memo` component), `teacher/shared/*`, `common/StreakDisplay.jsx` | Props in, callbacks out |
-| Shared UI library | `ui/Dropdown` (HeadlessUI Listbox), `ui/RangeSlider`, `common/ConfirmDialog`, `common/Loader`, `common/AuthLoadingSkeleton`, `common/ErrorBoundary`, `admin/overview/DatePicker`, `teacher/shared` (`StatCard`, `StatusBadge`, `ProgressBar`, `MasteryGauge`, `EmptyState`, `LoadingSkeleton`) | Project convention: use these instead of native select, range, confirm and date inputs |
+| Shared UI library | `components/ui` (buttons, form controls, `Modal`, `Dropdown`, `Tabs`, `RangeSlider` and more), `common/ConfirmDialog`, `common/Loader`, `common/AuthLoadingSkeleton`, `common/ErrorBoundary`, `admin/overview/DatePicker`, `teacher/shared` (`StatCard`, `StatusBadge`, `ProgressBar`, `MasteryGauge`, `EmptyState`, `LoadingSkeleton`) | Lint enforces `components/ui` over raw `button`, `input`, `select` and `textarea` |
 | SEO | `seo/SEOHead`, `seo/*Schema` | Emit head tags and JSON-LD only |
 
 Navigation surfaces (`AppSidebar`, `Navbar`, `BottomNav`, `MobileMenu`) all derive their items from `src/config/navItems.js` (`NAV_ITEMS`, `getVisibleGroups`, `getPrimaryForRole`, `isPathActive`). They use `useLeaveSessionGuard` to confirm before leaving an active practice session.
@@ -350,6 +365,7 @@ flowchart TD
   FC --> FI["Messages: FeedbackInbox (status filters, paging)"]
   FC --> FIN["Insights: FeedbackInsights (reaction, NPS, suggestion aggregates)"]
   AD --> EC["Campaigns: EmailCampaigns (compose, target, iframe preview, send)"]
+  AD --> AN["Announcements: AnnouncementsPanel"]
   AD --> AIS["AI System: AiSystemSettings (live LLM status, test, switch, reset, history)"]
 ```
 
@@ -364,7 +380,7 @@ flowchart TD
 | `dashboard/Dashboard.jsx` (student) | `NotificationBell` (phones only, beside the greeting), `ContinueSessionBanner` (whole banner resumes), `DailyChallenge`, `DailyGoalCard`, `StreakDisplay`/`StreakCalendar`, `MasteryOverview`, `BadgeGrid`, `WeeklyActivityChart`, `ClassLeaderboard` (weekly), `ReferralCard`, `FeedbackPrompt`, dashboard tour |
 | `teacher/TeacherSubjectSelector.jsx` (teacher home) | "Invite students" button; with no students, a "Create your class link" welcome card instead of the old "contact your administrator" empty state |
 | `dashboard/PrincipalDashboard.jsx` | `PrincipalTabs` + lazy nested routes (`src/components/principal/`) |
-| `dashboard/ParentDashboard.jsx` | Child selector, then child overview (`parentDashboardApi`) |
+| `dashboard/ParentDashboard.jsx` | Child selector, child overview, then the School card (`ChildSchoolCard`) (`parentDashboardApi`) |
 
 ### 5.7 Auth pages
 
@@ -427,6 +443,8 @@ Both hooks (`useTheme`, `useSound`) are re-exported from `src/hooks/index.js`.
 | `useTypewriter`, `useOptionsTypewriter` | yes | Typewriter animation for AI text |
 | `useIsMobile` | yes | `innerWidth` below the breakpoint (default 768), debounced |
 | `useNotifications` | no (direct import) | Module-level store read with `useSyncExternalStore`: `useUnreadNotifications()` (unread count; the first user starts polling every 60 s while visible plus on `visibilitychange`/`focus`, the last stops it) and `useNotificationPanel()` (`open`, `anchor`). Both pass a server snapshot so prerendering doesn't fail with React #407. |
+| `useBoardClass`, `useBoardSprintAccess` | no (direct import) | The student's board class; whether the account owns a Board Sprint pack (both drive nav entries) |
+| `useChapterList`, `useSelectedSchool` | no (direct import) | Chapter list loading; the SuperAdmin's selected school |
 | `useReferralCode` | no (direct import) | The signed-in student's invite code, cached in `askaide:myRefCode`; `withRef(url, code)` adds `?ref=` to links to our own site (used by `ShareButton`) |
 
 ### 6.4 Local and router state
@@ -474,7 +492,7 @@ Endpoint catalogue and examples: [API Integration](./development/api-integration
 |---|---|
 | Base URL | `import.meta.env.VITE_API_URL`. There is **no fallback** in the client. |
 | Defaults | `Content-Type: application/json`, `timeout: 30000` ms. Per-call overrides: `aiAssistantApi.processRequest` and `continueSession` use 600000 ms. PDFs use `responseType: 'blob'`. |
-| Request interceptor | Reads localStorage `token`, JSON-parses it (falls back to the raw string), sets `Authorization: Bearer ...` |
+| Request interceptor | Reads localStorage `token`, JSON-parses it (falls back to the raw string), sets `Authorization: Bearer ...` (nothing in cookie mode, where `withCredentials` is on) |
 | Refresh trigger | Response `401` whose `data.error` or `data.message` equals `tokenExpired` (case-insensitive), the request is not already `_retry`, and the URL is not `/authenticate/refresh` |
 | Stale-token shortcut | If the request was sent with an access token older than the one now in localStorage (another tab already refreshed), it is retried with the stored token and no refresh |
 | Single-flight refresh | `refreshAccessToken()`: one shared promise per tab, run under the Web Lock `askaide-token-refresh` (`navigator.locks`) across tabs. After taking the lock it compares the stored refresh token with the one it started with: if another tab has replaced it, it reuses that tab's tokens instead of refreshing again. Otherwise it calls `POST /authenticate/refresh`. Refresh tokens are single-use, so this stops two tabs from logging each other out. |
@@ -488,11 +506,11 @@ The Backend response envelope is `success`, `message`, `data`. Most module funct
 
 ### 7.2 Endpoint constants (`src/api/endpoints.js`)
 
-`ENDPOINTS` groups: `AUTH`, `PROFILE`, `STUDY`, `PROGRESS`, `CHAPTERS`, `ADMIN` (incl. `METRICS`, `SYSTEM_LLM`), `TEACHER_DASHBOARD`, `PARENT`, `PARENT_STUDENTS`, `QUIZ`, `QUESTION_PAPER`, `REFERRAL`, `NOTIFICATIONS`, `CHALLENGES`, `TEACHER_CLASSES`, `BADGES`, `FEEDBACK`, `CAMPAIGN`. These modules read them: `auth`, `profile`, `referral`, `challenge`, `notification`, `teacherClass`, `feedback`, `quiz` and `admin`. The others (notably `study.api.js`) inline their path strings or use a module-level `BASE_PATH`, so `endpoints.js` is not a complete inventory.
+`ENDPOINTS` groups: `AUTH`, `PROFILE`, `STUDY`, `PROGRESS`, `CHAPTERS`, `ADMIN` (incl. `METRICS`, `SYSTEM_LLM`), `TEACHER_DASHBOARD`, `PARENT`, `PARENT_STUDENTS`, `QUIZ`, `QUESTION_PAPER`, `REFERRAL`, `NOTIFICATIONS`, `CHALLENGES`, `TEACHER_CLASSES`, `BADGES`, `FEEDBACK`, `CAMPAIGN`, `ANNOUNCEMENT`, `BOARD_SPRINT`, `FEES`, `ATTENDANCE`, `ONBOARDING`, `NOTICES`, `TIMETABLE`, `GRADEBOOK`. Modules that read them include `auth`, `profile`, `referral`, `challenge`, `notification`, `teacherClass`, `feedback`, `quiz`, `admin`, `boardSprint` and `schoolOps`. The others (notably `study.api.js`) inline their path strings or use a module-level `BASE_PATH`, so `endpoints.js` is not a complete inventory.
 
 ### 7.3 Operation modules
 
-`src/api/index.js` barrel-exports `studyApi`, `adminApi`, the auth thunks, `principalApi`, `profileApi`, `referralApi`, `challengeApi`, `notificationApi`, `teacherClassApi`, `goalApi`, `statsApi`, `ENDPOINTS`, `API_BASE_URL` and `api`. The other modules are imported by file path.
+`src/api/index.js` barrel-exports `studyApi`, `adminApi`, the auth thunks, `principalApi`, `profileApi`, `referralApi`, `challengeApi`, `notificationApi`, `teacherClassApi`, `boardSprintApi`, `schoolOpsApi`, `goalApi`, `statsApi`, `ENDPOINTS`, `API_BASE_URL` and `api`. The other modules are imported by file path.
 
 | Module | Export(s) | Backend base paths | Notes |
 |---|---|---|---|
@@ -514,6 +532,8 @@ The Backend response envelope is `success`, `message`, `data`. Most module funct
 | `teacherClass.api.js` | `teacherClassApi` | `/teacher-classes/*` | `create`, `mine`, `setActive`, `report`, `certificate`; `getJoinInfo` (public) and `join` (student) |
 | `notification.api.js` | `notificationApi` | `/notifications/*` | `list`, `unreadCount`, `markRead`. No toasts: the bell polls quietly. |
 | `stats.api.js` | `statsApi` | `/stats/public` | Unauthenticated |
+| `boardSprint.api.js` | `boardSprintApi` | `/board-sprint/*` | Papers, access, orders and payment verification, pay links, interest and requests |
+| `schoolOps.api.js` | `schoolOpsApi` | `/fees`, `/attendance`, `/timetable`, `/gradebook`, `/tc`, `/promotion`, `/notices`, parent and student logins and more | School Ops and demo school |
 | `profile.api.js` | `profileApi` | `/profile/public/:userId`, `/profile/name`, `/profile/email/*` | Public profile (a student's streak and stats included; `StudentPublicProfile` makes only this call, so it works for signed-out visitors), `updateName`, `requestEmailChange`, `confirmEmailChange`. Errors are rethrown as `Error` with the Backend message. |
 
 Raw `fetch` calls: `aiAssistantApi.streamRequest` and the PDF `DownloadButton` in `src/components/ai-agent/MessageBubble.jsx` go through `authorizedFetch`. `studyApi.endSessionOnPageExit` attaches the stored token by hand, because a `keepalive` request on `pagehide` can't wait for a refresh.
@@ -603,7 +623,7 @@ sequenceDiagram
   participant A as App.jsx
   participant BE as Backend
   B->>H: GET path (prerendered file or SPA fallback)
-  H->>H: blocking script adds light or dark class from localStorage theme
+  H->>H: blocking script sets data-theme from localStorage
   H->>M: load module
   M->>M: initClarity (production builds with a project id only)
   M->>ST: slices rehydrate token, refreshToken, user, sessionHistory
@@ -819,6 +839,9 @@ Only `VITE_*` variables reach client code. Template: `.env.example`.
 | `VITE_CONTACT_EMAIL` | yes | Contact address on legal pages and in structured data |
 | `VITE_GOOGLE_CLIENT_ID` | no | Enables `GoogleOAuthProvider` and the Google buttons |
 | `VITE_CLARITY_PROJECT_ID` | no | Enables Microsoft Clarity in non-dev builds |
+| `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` | no | Funnel events to PostHog |
+| `VITE_BOARD_SPRINT_ON_SALE` | no | Shows the Board Sprint buy card |
+| `VITE_AUTH_COOKIES`, `VITE_BUDDY_ENABLED` | no | Cookie sign-in mode; `false` turns the mascot off |
 | `VITE_CONTACT_PHONE`, `VITE_ADDRESS_STREET`, `VITE_ADDRESS_LOCALITY`, `VITE_ADDRESS_REGION`, `VITE_ADDRESS_POSTAL_CODE` | no | Organisation structured data (`src/seo.config.js`) |
 | `SITE_URL`, `SITEMAP_DATE` | script only | `scripts/generate-sitemap.mjs` base URL fallback and reproducible `lastmod` |
 | `CONTENT_API_BASE`, `CONTENT_PREVIEW_LIMIT`, `CONTENT_CONCURRENCY` | script only | `scripts/generate-chapter-content.mjs` |
@@ -849,15 +872,16 @@ Only `VITE_*` variables reach client code. Template: `.env.example`.
 | Google Identity | `@react-oauth/google` | Only when `VITE_GOOGLE_CLIENT_ID` is set |
 | Fonts | Self-hosted in `public/fonts/`, preloaded from `index.html` | Same origin; no third-party font request. In the service worker precache. |
 | DiceBear | Avatar URL fallback when the user has no image (`auth.api.js`, `StudentPublicProfile.jsx`) | Always |
+| PostHog | Loaded by `analyticsEvents.js` for the named funnel events | Only when `VITE_POSTHOG_KEY` is set |
 | Share / contact links | WhatsApp deep link (`FloatingWhatsAppButton.jsx`), X and Facebook share intents | User-initiated |
 
-Clarity events are fired from `auth.api.js` and 13 component files: `Home.jsx` (study start), `Dashboard.jsx`, `Progress.jsx`, `QuizAttempt.jsx` (quiz start and complete), `PublicPaperGenerator.jsx`, `TryNow.jsx`, `ChallengePlay.jsx`, `ChallengeResults.jsx`, `ChallengeShareCard.jsx`, `ReferralPage.jsx`, `ReferralCard.jsx`, `NotificationCenter.jsx` and `NotificationToaster.jsx`.
+Clarity events are fired from `auth.api.js` and about 40 component files.
 
 ### 9.5 SEO and meta
 
 | Mechanism | Detail |
 |---|---|
-| Prerender | `vite-prerender-plugin` renders `PUBLIC_ROUTES` (`src/prerender_routes.js`): 24 static and blog routes (incl. `/about`, `/pricing`, `/how-it-works`, `/trust`), curriculum routes (7 class hubs, 39 subjects and the chapter pages, from `getAllCurriculumRoutes()` in `src/data/curriculum.static.js`) and 23 previous-year paper routes (`getAllPyqRoutes()` in `src/data/pyq.static.js`), 650 in all. A new route type needs its page loader and route case in `prerender.jsx`, or it prerenders as an empty home-page shell. `src/prerender.jsx` maps a URL to a page loader with `getPageLoader()`, which uses dynamic `import()` so Rollup doesn't fold every page and the question snapshot into one chunk preloaded on every page. It renders the same shell as `App.jsx` with `StaticRouter`, decodes Helmet's HTML entities, and returns `title`, `meta`, `link` and `script` tags as head elements with `lang: 'en-IN'`. |
+| Prerender | `vite-prerender-plugin` renders `PUBLIC_ROUTES` (`src/prerender_routes.js`): 28 static and blog routes (incl. `/about`, `/pricing`, `/how-it-works`, `/trust`), curriculum routes (7 class hubs, 39 subjects and 557 chapter pages, from `getAllCurriculumRoutes()` in `src/data/curriculum.static.js`), 23 previous-year paper, 23 sample paper, 3 date sheet, 12 syllabus and 68 Board Sprint routes, 760 in all. A new route type needs its page loader and route case in `prerender.jsx`, or it prerenders as an empty home-page shell. `src/prerender.jsx` maps a URL to a page loader with `getPageLoader()`, which uses dynamic `import()` so Rollup doesn't fold every page and the question snapshot into one chunk preloaded on every page. It renders the same shell as `App.jsx` with `StaticRouter`, decodes Helmet's HTML entities, and returns `title`, `meta`, `link` and `script` tags as head elements with `lang: 'en-IN'`. |
 | Hydration parity | `prerender.jsx` mirrors the public shell exactly (Navbar, GuestMobileCTA, closed MobileMenu, no BottomNav) to avoid hydration mismatches (comment in `prerender.jsx`). The `data-theme` attribute is applied before paint for the same reason. |
 | Build-time content | `src/data/chapter-content.generated.js` embeds real preview questions so they appear in prerendered HTML. It is refreshed by `npm run content`, which a weekly GitHub Actions job (`refresh-chapter-content.yml`) runs and commits when a chapter's question count changed; the build then splits it into one JSON file per chapter for in-app navigation. |
 | Per-page head | `src/components/seo/SEOHead.jsx`: title, description, canonical (always with a trailing slash), robots, OG, Twitter. `index.html` deliberately has no static description, OG or canonical tags. |
@@ -906,7 +930,7 @@ Clarity events are fired from `auth.api.js` and 13 component files: `Home.jsx` (
 | Mocking | `vi.mock('../api', ...)` or a single module (e.g. `../api/notification.api`) with `vi.hoisted`, `vi.mock('react-router-dom', ...)`, `vi.mock('@react-oauth/google', ...)` |
 | Coverage tooling | Not configured |
 | E2E | No Playwright test suite or config. `playwright` 1.63 is used only for manual CLI-driven checks: `node scripts/pw-auth.mjs <role> --target=local` logs in through the Backend API and writes a storage-state file with the `token`, `refreshToken` and `user` localStorage keys. Local credentials live in the gitignored `.playwright/` folder. |
-| CI | GitHub Actions `ci.yml` runs lint, tests and the build on every push and pull request to `main` and on Mondays; `deploy.yml` runs the tests again before uploading to Cloudflare Pages |
+| CI | GitHub Actions `ci.yml` runs lint, tests and the build on pull requests to `main` and on Mondays (on a push to `main`, lint only); `deploy.yml` runs the tests in 3 parallel parts and the build, then uploads to Cloudflare Pages |
 
 ```bash
 npm test                                   # vitest run
@@ -921,7 +945,7 @@ Technical facts first listed from the code at `75ce259`. Rows 6, 8, 10, 16, 19 a
 
 | # | Constraint or limitation | Evidence |
 |---|---|---|
-| 1 | Access and refresh tokens are stored as JSON strings in localStorage, readable by any script on the origin. No httpOnly cookie flow. | `authSlice.js`, `auth.api.js`, `axios.js` |
+| 1 | Access and refresh tokens are stored as JSON strings in localStorage, readable by any script on the origin. An httpOnly cookie mode exists behind `VITE_AUTH_COOKIES=true` and is off by default. | `authSlice.js`, `auth.api.js`, `axios.js` |
 | 2 | `ProtectedRoute` checks token presence only (no expiry decode). Role checks trust `profile.user.accountType`, which is rehydrated from localStorage before `/profile/details` returns. All authorisation must be enforced by the Backend. | `ProtectedRoute.jsx`, `RoleProtectedRoute.jsx` |
 | 3 | `RoleProtectedRoute` calls `toast.error` during render. | `RoleProtectedRoute.jsx` |
 | 4 | Reducers perform side effects: `setToken`, `setRefreshToken`, `setSessionHistory` and `clearSessionHistory` write localStorage. | `authSlice.js`, `sessionSlice.js` |
@@ -935,9 +959,8 @@ Technical facts first listed from the code at `75ce259`. Rows 6, 8, 10, 16, 19 a
 | 12 | Resolved: `QuizResult`'s Try Again (shown when `attempt.canRetry` is `true`) starts a new attempt with `POST /quiz/:quizId/start` and opens it; a failure shows a toast. | `QuizResult.jsx` |
 | 13 | `POST /quiz/:quizId/start` runs twice on the normal path (list, then attempt page). The Backend is relied on to resume the in-progress attempt. | `StudentQuizList.jsx`, `QuizAttempt.jsx` |
 | 14 | Teacher analytics screens show mock data to SuperAdmins. | `src/mocks/teacherData.js`, `TeacherSubjectSelector.jsx` and siblings |
-| 15 | `App.jsx` allows `Parent` on `/teacher/*`, while `navItems.js` hides the Teacher link from Parents. | `App.jsx`, `navItems.js` |
 | 16 | `useSessionEvents` binds click interceptors by CSS selector (`.navbar button`, `.bottom-navbar button`, `.mobile-nav-drawer button`, `button[aria-label="Open menu"]`), which couples it to layout markup. | `useSessionEvents.js` |
-| 17 | The ESLint flat config applies rules only to `**/*.{ts,tsx}`, so the `.jsx`/`.js` sources are effectively unlinted. `tsconfig.app.json` includes a non-existent `../trash/Home.tsx`. | `eslint.config.js`, `tsconfig.app.json` |
+| 17 | ESLint runs only hooks, styling and unused-variable rules on `.jsx`/`.js`, not the recommended JavaScript set. `tsconfig.app.json` includes a non-existent `../trash/Home.tsx`. | `eslint.config.js`, `tsconfig.app.json` |
 | 18 | Forms use `react-hook-form` without schema resolvers (`zod` was removed as unused). `dotenv` is a runtime dependency used only by `vite.config.ts`. | `package.json`, grep of `src/` |
 | 19 | Resolved: the manifest icons, `favicon.ico`, `favicon.svg` and `apple-touch-icon.png` now exist in `public/`, and the screenshot entries were dropped. | `public/manifest.json`, `vite.config.ts` |
 | 20 | `api-cache` (NetworkFirst, 24 h) can store authenticated GET responses. Logout clears localStorage but not Cache Storage. | `vite.config.ts`, `auth.api.js` `logout` |
@@ -945,7 +968,7 @@ Technical facts first listed from the code at `75ce259`. Rows 6, 8, 10, 16, 19 a
 | 22 | On non-prerendered routes the host serves the prerendered home HTML, which `main.jsx` discards before rendering. Slash-less public URLs are sent to their slash form by the inline script in `index.html` before this happens. | `main.jsx` comment, `index.html` |
 | 23 | No request cancellation except the SSE `AbortController`. Polling and fetch effects use mounted or cancelled flags instead. | `useQuestionPolling.js`, `usePublicStats.js` |
 | 24 | Dead code: `sessionSlice.sessionHistory` (never written by the UI). | import scan |
-| 25 | Convention drift: `style` props are used extensively (about 3,250 occurrences), `window.confirm` appears in `SuggestionBoard.jsx`, and `alert` in `MessageBubble.jsx`. | grep of `src/` |
+| 25 | Convention drift: `style` props are used extensively (about 4,400 occurrences), `window.confirm` appears in `SuggestionBoard.jsx`, and `alert` in `MessageBubble.jsx`. | grep of `src/` |
 | 26 | Errors reach only the console. There is no remote error or performance monitoring beyond Clarity sessions. | `ErrorBoundary.jsx` |
 | 27 | Notifications arrive by polling (60 s while visible), so news can take up to a minute to show. The toaster remembers its last toast per browser in localStorage, so a second device may toast the same item again. | `useNotifications.js`, `NotificationToaster.jsx` |
 | 28 | `useNotifications.js` must keep the third (server snapshot) argument to `useSyncExternalStore`; without it prerendering fails with React #407. | `useNotifications.js` |

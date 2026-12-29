@@ -7,7 +7,7 @@ sidebar_position: 70
 # Features
 
 > Complete list of all user-facing features in the AskAideAI frontend application.
-> Last Updated: December 6, 2026
+> Last Updated: December 29, 2026
 
 ---
 
@@ -67,8 +67,8 @@ sidebar_position: 70
 - `ForgotPassword.jsx`
 - `UpdatePassword.jsx`
 **API Dependencies:** 
-- POST `/auth/resetPasswordToken`
-- POST `/auth/resetPassword`
+- POST `/authenticate/reset-password-token`
+- POST `/authenticate/reset-password`
 **Added:** Initial release
 
 ---
@@ -146,7 +146,7 @@ sidebar_position: 70
 - `ChallengeShareCard.jsx`
 - `UserAnswers.jsx`
 **API Dependencies:**
-- Session data from Redux store
+- Session data held by the study screen
 - POST `/badges/check`
 - POST `/challenges`
 **Added:** Initial release
@@ -163,7 +163,7 @@ sidebar_position: 70
 - `Progress.jsx`
 - `SubjectSummary.jsx`
 **API Dependencies:** 
-- GET `/topic-progress/user/:userId/subject/:subjectId`
+- GET `/topic-progress/progress/subject/:subjectId`
 **Added:** December 2025
 
 ---
@@ -186,7 +186,7 @@ sidebar_position: 70
 **Description:** AI-generated learning recommendations per chapter/subject. Each ends with a **Practise** button. When the day's AI limit is used up, the panel shows the server's message, which says when it resets, instead of "Failed to load. Please try again." Topic rows in the chapter view are buttons that start that chapter's practice.
 **Pages:** /progress (modal/panel)
 **Components:** 
-- `ChapterDetailView.jsx` (renders AI insights in Markdown)
+- `ChapterDetailView.jsx`, `SubjectSummary.jsx` (render AI insights in Markdown)
 **API Dependencies:** 
 - GET `/topic-progress/ai-insights/chapter/:chapterId`
 - GET `/topic-progress/ai-insights/subject/:subjectId`
@@ -245,13 +245,11 @@ sidebar_position: 70
 **Description:** Signed-in users get a notification bell. It shows an unread count and opens one panel: a top sheet on phones, a popover beside the bell on desktop. Opening the panel marks everything read. Tapping a notification goes where it points. A toast shows the newest unread notification once, also when news arrives while the app is open, but stays quiet during practice (`/study`) and quizzes. Examples: a friend played your challenge, a friend joined with your invite, a gift unlocked, a badge earned, students joined your class link, or an announcement from the AskAide team (shown with a megaphone icon, and it opens the page the sender linked to, if any).
 **Where the bell is:** the desktop sidebar on app pages, the top Navbar on public pages, beside the dashboard greeting on phones, a count on the BottomNav **Menu** tab, and a **Notifications** row in the mobile menu.
 **Phone alerts:** at the top of the panel, an **Alerts on this phone** switch turns on web push for this browser (see Phone Alerts below).
-**Phone alerts:** at the top of the panel, an **Alerts on this phone** switch turns on web push for this browser (see Phone Alerts below).
 **Pages:** All pages for signed-in users
 **Components:**
 - `notifications/NotificationBell.jsx`
 - `notifications/NotificationCenter.jsx`
 - `notifications/NotificationToaster.jsx`
-- `notifications/PushToggle.jsx`
 - `notifications/PushToggle.jsx`
 - `hooks/useNotifications.js` (one shared store; unread count polled every 60 s while the tab is visible)
 **API Dependencies:**
@@ -280,39 +278,39 @@ sidebar_position: 70
 
 ### School Management
 **Status:** ✅ Completed
-**Description:** SuperAdmin can create, view, update, and delete schools
+**Description:** SuperAdmin can create, view and update schools
 **Pages:** /admin
 **Components:** 
 - `AdminDashboard.jsx`
 - `SchoolManagement.jsx`
 **API Dependencies:** 
-- GET/POST/PUT/DELETE `/school`
+- GET/POST `/school`, PUT `/school/:id`
 **Added:** Initial release
 
 ---
 
 ### Teacher Management
 **Status:** ✅ Completed
-**Description:** Create individual or bulk teachers, assign to schools
+**Description:** Create one or many teachers at once, assign to schools, edit and delete
 **Pages:** /admin
 **Components:** 
 - `TeacherManagement.jsx`
 **API Dependencies:** 
-- GET/POST `/teacher`
-- POST `/teacher/bulk`
+- GET `/teacher/get-all`, POST `/teacher` (takes a list)
+- PUT and DELETE `/teacher/:id`
 **Added:** Initial release
 
 ---
 
 ### Student Management
 **Status:** ✅ Completed
-**Description:** Create individual or bulk students, manage enrollments
+**Description:** Create one or many students at once, edit and delete
 **Pages:** /admin
 **Components:** 
 - `StudentManagement.jsx`
 **API Dependencies:** 
-- GET/POST `/student`
-- POST `/student/bulk`
+- GET `/student/get-all`, POST `/student/create` (takes a list)
+- PUT and DELETE `/student/:id`
 **Added:** Initial release
 
 ---
@@ -324,7 +322,7 @@ sidebar_position: 70
 **Components:** 
 - `SectionManagement.jsx`
 **API Dependencies:** 
-- GET/POST/PUT/DELETE `/section`
+- `/sections` (list by school or class, create, bulk create, update, delete)
 **Added:** January 2026
 
 ---
@@ -336,7 +334,7 @@ sidebar_position: 70
 **Components:** 
 - `LinkManagement.jsx`
 **API Dependencies:** 
-- POST/DELETE `/assignment`
+- POST `/teacher-students/bulk`
 **Added:** Initial release
 
 ---
@@ -358,12 +356,12 @@ sidebar_position: 70
 
 ### Relation View
 **Status:** ✅ Completed
-**Description:** Visualize school-teacher-student relationships
+**Description:** List the teacher-student links of a school
 **Pages:** /admin
 **Components:** 
 - `RelationView.jsx`
 **API Dependencies:** 
-- GET `/school/relations`
+- GET `/teacher-students`
 **Added:** Initial release
 
 ---
@@ -375,7 +373,8 @@ sidebar_position: 70
 **Components:** 
 - `ChapterTopicView.jsx`
 **API Dependencies:** 
-- GET `/chapters/with-topics`
+- GET `/study/configuration`, GET `/chapters/class/:classId/subject/:subjectId`
+- POST `/chapters/check-rag-status`
 **Added:** Initial release
 
 ---

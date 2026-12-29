@@ -28,7 +28,7 @@ Common issues and solutions when working with the AskAideAI AI Service.
 ### Qdrant connection fails
 **Symptoms:** Qdrant operations timeout or fail
 **Solutions:**
-1. Verify `QDRANT_HOST` and `QDRANT_API_KEY` in `.env`
+1. Verify `QDRANT_HOST` and `QDRANT_API_KEY` in `.env` (without `http://` or `https://`, the host is reached over https)
 2. Check Qdrant service is running
 3. Verify the collection exists: `QDRANT_COLLECTION_NAME`
 
@@ -95,14 +95,14 @@ Common issues and solutions when working with the AskAideAI AI Service.
 **Solutions:**
 1. Check file format (TXT, PDF, DOCX supported)
 2. Verify file is not corrupted
-3. Check upload semaphore (max 5 concurrent uploads)
+3. Check the size (over 10 MB is rejected). At most 5 uploads are processed at once; others wait in the queue
 
 ### Upload succeeds but processing fails
 **Symptoms:** Task status shows "failed"
 **Solutions:**
 1. Check task status: `GET /v1/upload-status/{task_id}`
 2. Look for chunking or LLM errors in logs
-3. Try re-uploading the document
+3. Re-upload the document. If some chunks were already stored, call `POST /v1/delete-document` first, because re-uploading an indexed chapter does nothing
 
 ### Topics not extracted after upload
 **Solutions:**

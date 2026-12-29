@@ -14,7 +14,7 @@ sidebar_position: 330
 ## Overview
 
 Building an async-first quiz mode for the Teacher Dashboard with:
-- Optional AI question generation (teachers can use existing question bank OR AI)
+- Questions from the existing question bank, or typed by the teacher as custom questions
 - Mobile-first student experience
 - Flexible question bank integration
 
@@ -22,7 +22,7 @@ Building an async-first quiz mode for the Teacher Dashboard with:
 
 ## Key Design Decisions
 
-1. **Question Source Options:** Teachers can choose between existing question bank OR AI generation (not mandatory)
+1. **Question Source Options:** Each quiz question is either a reference to the question bank or a custom question written by the teacher (the quiz module itself does not call the AI)
 2. **Quiz Types:** MCQ + Fill-in-blanks (matching existing Question model)
 3. **Access Control:** Using existing `TeacherStudent` model - teachers can only assign quizzes to their assigned students
 4. **Scoring:** Auto-grading for objective questions only (no subjective answers in Phase 1)
@@ -94,6 +94,9 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
   totalQuestions: Number,
   totalMarks: Number,
   
+  isDeleted: Boolean,               // Soft delete
+  deletedAt: Date,
+  
   timestamps: true
 }
 ```
@@ -142,9 +145,10 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
   timeSpent: Number,                      // Seconds
   
   // Results
-  status: String,                         // 'in_progress', 'submitted', 'timed_out', 'graded'
-  totalAnswered: Number,
-  correctAnswers: Number,
+  status: String,                         // 'in_progress', 'completed', 'abandoned'
+  totalQuestions: Number,
+  totalAnswers: Number,
+  totalCorrectAnswers: Number,
   score: Number,                          // Total marks obtained
   percentage: Number,                     // Calculated percentage
   passed: Boolean,                        // Based on passingPercentage
@@ -161,7 +165,7 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
 // QuizAnswer Schema - Individual question answers
 {
   _id: ObjectId,
-  attemptId: ObjectId (ref: QuizAttempt),
+  quizAttemptId: ObjectId (ref: QuizAttempt),
   quizQuestionId: ObjectId (ref: QuizQuestion),
   
   selectedAnswer: String,                 // Student's answer
@@ -183,7 +187,7 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
 | 1 | `POST` | `/api/v1/quiz` | Create new quiz (draft) |
 | 2 | `GET` | `/api/v1/quiz/:quizId` | Get quiz details |
 | 3 | `PUT` | `/api/v1/quiz/:quizId` | Update quiz |
-| 4 | `DELETE` | `/api/v1/quiz/:quizId` | Delete quiz (draft only) |
+| 4 | `DELETE` | `/api/v1/quiz/:quizId` | Delete quiz: a draft is removed; a closed or past-deadline quiz is soft-deleted; an open published quiz needs `?forceDelete=true` |
 | 5 | `GET` | `/api/v1/quiz/teacher/:teacherId` | List teacher's quizzes (each row has `effectiveStatus`; the response has `counts`) |
 | 6 | `POST` | `/api/v1/quiz/:quizId/publish` | Publish quiz |
 | 7 | `POST` | `/api/v1/quiz/:quizId/close` | Close quiz |
@@ -192,10 +196,14 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
 | 10 | `DELETE` | `/api/v1/quiz/:quizId/questions/:questionId` | Remove question |
 | 11 | `PUT` | `/api/v1/quiz/:quizId/questions/reorder` | Reorder questions |
 | 12 | `GET` | `/api/v1/quiz/:quizId/analytics` | Get quiz analytics |
+| 13 | `GET` | `/api/v1/quiz/questions/search` | Search the question bank |
+| 14 | `GET` | `/api/v1/quiz/:quizId/students` | Homework status per student |
+| 15 | `POST` | `/api/v1/quiz/:quizId/remind` | Remind students who have not finished |
+| 16 | `PATCH` | `/api/v1/quiz/:quizId/deadline` | Move a published deadline later |
 
 ---
 
-### Student Quiz Routes (`quizStudent.routes.js`)
+### Student Quiz Routes (`quiz.routes.js`)
 
 | # | Method | Endpoint | Description |
 |---|--------|----------|-------------|
@@ -205,6 +213,8 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
 | 4 | `POST` | `/api/v1/quiz/attempt/:attemptId/submit` | Submit entire quiz |
 | 5 | `GET` | `/api/v1/quiz/attempt/:attemptId/result` | Get attempt result |
 | 6 | `GET` | `/api/v1/quiz/student/history` | Get quiz history |
+| 7 | `GET` | `/api/v1/quiz/attempt/:attemptId` | Get an in-progress attempt |
+| 8 | `GET` | `/api/v1/quiz/:quizId/in-progress` | Find the student's in-progress attempt for a quiz |
 
 ---
 
@@ -243,26 +253,32 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
 ```
 
 ### Quiz Analytics Response
+
+`passRate` and `correctPercentage` are percentages (0 to 100).
+
 ```json
 {
   "success": true,
   "data": {
-    "quiz": { "_id": "...", "title": "..." },
+    "quiz": { "_id": "...", "title": "...", "totalMarks": 20, "totalQuestions": 20, "status": "published" },
     "overview": {
-      "totalStudents": 67,
-      "attempted": 52,
-      "completed": 48,
-      "avgScore": 72.5,
-      "passRate": 0.85,
+      "totalStudentsAssigned": 67,
+      "totalAttempts": 52,
+      "completedAttempts": 48,
+      "inProgressAttempts": 4,
+      "avgScore": 72,
+      "passRate": 85,
       "avgTimeSpent": 1200
     },
     "questionAnalysis": [
       {
         "questionId": "q1",
-        "questionText": "...",
-        "correctPercentage": 0.65,
+        "order": 1,
+        "marks": 1,
+        "totalAttempts": 48,
+        "correctPercentage": 65,
         "avgTimeSpent": 45,
-        "optionDistribution": { "A": 20, "B": 45, "C": 15, "D": 20 }
+        "optionDistribution": { }
       }
     ],
     "topPerformers": [...],
@@ -273,50 +289,18 @@ New module at `src/modules/quiz/` following the existing DDM pattern.
 
 ---
 
-## Implementation Order
+## Module Layout
 
-```
-Phase 1: Database Models
-    ↓
-Phase 2: Quiz CRUD APIs
-    ↓
-Phase 3: Student APIs
-    ↓
-Phase 4: Analytics APIs
-    ↓
-Phase 5: Teacher Dashboard Integration
-    ↓
-Phase 6: Unit Tests
-```
-
----
-
-## Files to Create
-
-### New Module Structure
 ```
 src/modules/quiz/
-├── controllers/
-│   ├── quiz.controller.js
-│   └── quizStudent.controller.js
-├── models/
-│   ├── quiz.model.js
-│   ├── quizQuestion.model.js
-│   ├── quizAttempt.model.js
-│   └── quizAnswer.model.js
-├── routes/
-│   ├── quiz.routes.js
-│   └── quizStudent.routes.js
-├── services/
-│   └── quiz.service.js
+├── controllers/   quiz.controller.js, quizHomework.controller.js
+├── models/        quiz, quizQuestion, quizAttempt, quizAnswer
+├── routes/        quiz.routes.js
+├── services/      quiz.service.js, quizHomework.service.js, homeworkStatus.js
+├── validators/    quizHomework.validator.js
 ├── tests/
-│   └── quiz.service.test.js
 └── index.js
 ```
-
-### Files to Modify
-- `routes/index.js` - Register quiz routes
-- `src/modules/teacher/routes/teacherDashboard.routes.js` - Add quiz summary
 
 ---
 
@@ -327,21 +311,14 @@ src/modules/quiz/
 | Live Quiz Mode | Requires WebSocket infrastructure |
 | Real-time Leaderboard | Depends on Live Quiz |
 | Subjective Questions | Requires manual grading workflow |
-| Parent Notifications | Requires notification service |
+| Parent quiz notifications | Parents see homework status on the School card instead |
 | Proctoring | Complex browser security features |
 
 ---
 
-## Open Questions (To Decide Before Implementation)
+## Decisions Taken
 
-1. **Grading Scale:** Should we support different marks per question (e.g., Easy=1, Medium=2, Hard=3), or uniform marks?
-
-2. **Quiz Retakes:** If student can retake, should we keep best score, latest score, or average?
-
-3. **Partial Credit:** For fill-in-blanks, should we support partial matches (case-insensitive, trimmed)? _Decided: no partial marks, but a typed answer is matched ignoring case, spaces and `CO₂` = `CO2` (see "Answer marking")._
-
-4. **Student View:** Should students see which questions they got wrong immediately, or only after deadline?
-
----
-
-*This document is saved for future reference. Implementation can begin when ready.*
+1. **Grading:** each quiz question has its own `marks` (default 1).
+2. **Retakes:** `allowedAttempts` sets the limit; every attempt is kept, and lists show the best percentage.
+3. **Partial Credit:** none; a typed fill-in answer is matched ignoring case, spaces and `CO₂` = `CO2` (see "Answer marking").
+4. **Showing answers:** set per quiz with `showAnswersAfter`. `immediately` and `submission` show the correct answers on the result, `deadline` only after the deadline, `never` not at all.

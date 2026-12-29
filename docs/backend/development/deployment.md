@@ -6,7 +6,7 @@ sidebar_position: 410
 
 # AskAide AI - Deployment
 
-**Last Updated:** 2026-12-06 (shared cache: Redis optional through `REDIS_URL`; auth cookie and CORS settings added)
+**Last Updated:** 2026-12-29 (shared cache: Redis optional through `REDIS_URL`; auth cookie and CORS settings added)
 
 ---
 
@@ -60,7 +60,7 @@ pm2 save
 
 **Dockerfile:**
 ```dockerfile
-FROM node:20-alpine
+FROM node:22-slim
 
 WORKDIR /app
 
@@ -91,6 +91,9 @@ services:
   
   mongo:
     image: mongo:7
+    # Fee reconcile and refund use transactions, so this must run as a
+    # single-node replica set
+    command: ["--replSet", "rs0"]
     volumes:
       - mongo_data:/data/db
 
@@ -101,10 +104,14 @@ volumes:
 **Commands:**
 ```bash
 docker-compose up -d
+# first run only
+docker-compose exec mongo mongosh --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"mongo:27017"}]})'
 docker-compose logs -f api
 ```
 
 ### Option 3: Platform as a Service (Railway, Render, Heroku)
+
+The production backend runs on Render, which deploys `main` whether or not the CI workflow passed.
 
 1. Connect GitHub repository
 2. Set environment variables in dashboard

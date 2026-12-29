@@ -7,7 +7,7 @@ sidebar_position: 130
 # Component Library
 
 > Complete reference of all reusable components in the AskAideAI frontend.
-> Last Updated: December 6, 2026
+> Last Updated: December 29, 2026
 
 ---
 
@@ -43,9 +43,11 @@ A live gallery of every component and state is at `/ui-kit` (open on the dev ser
 | Prop | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
 | options | Array | Yes | - | Array of options `{value, label}` |
-| value | string | Yes | - | Currently selected value |
-| onChange | function | Yes | - | Handler when selection changes |
-| placeholder | string | No | 'Select...' | Placeholder text |
+| value | any | Yes | - | Currently selected value |
+| onChange | function | Yes | - | Receives the chosen option's key (`keyExtractor(option)`) |
+| displayValue | function | No | name or label | Text shown for an option |
+| keyExtractor | function | No | id or value | Key of an option |
+| placeholder | string | No | 'Select an option' | Placeholder text |
 | disabled | boolean | No | false | Disable the dropdown |
 | label | string | No | undefined | Label text above dropdown |
 | error | string | No | undefined | Error message to display |
@@ -66,7 +68,7 @@ import { Dropdown } from '@/components/ui/Dropdown';
 />
 ```
 
-**Used In:**
+**Used In** (among others):
 - `TeacherManagement.jsx`
 - `StudentManagement.jsx`
 - `SectionManagement.jsx`
@@ -86,7 +88,7 @@ import { Dropdown } from '@/components/ui/Dropdown';
 
 **Location:** `/src/components/admin/overview/DatePicker.jsx`
 
-**Purpose:** Custom date picker that replaces the native browser `<input type="date">`. Styled with CSS variables for dark mode support.
+**Purpose:** Custom date picker that replaces the native browser `<input type="date">`. Styled with theme CSS variables.
 
 **Props:**
 | Prop | Type | Required | Default | Description |
@@ -146,7 +148,6 @@ import RangeSlider from '@/components/ui/RangeSlider';
 
 **Used In:**
 - `QuizForm.jsx` (passing percentage)
-- `LandingPage.jsx` (study calculator demo)
 
 ---
 
@@ -191,7 +192,7 @@ const [showDialog, setShowDialog] = useState(false);
 />
 ```
 
-**Used In:**
+**Used In** (among others):
 - `TeacherQuizList.jsx` (delete quiz)
 - `QuizQuestionManager.jsx` (remove question, publish quiz)
 - `QuestionPaperHistory.jsx` (delete paper)
@@ -258,8 +259,8 @@ import EmptyState from '@/components/teacher/shared/EmptyState';
 
 **Used In:**
 - `TeacherQuizList.jsx`, `TeacherStudentsList.jsx`, `TeacherWeakTopicsReport.jsx`
-- `TeacherSubjectDashboard.jsx`, `TeacherSubjectSelector.jsx`, `TeacherActivityFeed.jsx`
-- `TeacherManagement.jsx`, `QuestionJobsMetrics.jsx`, `RelationView.jsx`, `StudentQuizList.jsx`
+- `TeacherSubjectDashboard.jsx`, `TeacherActivityFeed.jsx`
+- `TeacherManagement.jsx`, `StudentManagement.jsx`, `PrincipalManagement.jsx`, `QuestionJobsMetrics.jsx`, `RelationView.jsx`, `StudentQuizList.jsx`
 
 ---
 
@@ -441,11 +442,12 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 
 **Features:**
 - Logo with link to home
-- Navigation links (Dashboard, Study, Progress), plus Pricing for visitors
+- Signed in: the learn links (Study, Dashboard, Progress, Quizzes by role). Visitors: Free Papers, For Schools, Pricing, Blog
 - Notification bell for signed-in users
-- User avatar with dropdown (Profile, Settings, Logout)
+- **Account** dropdown: account links, role tools and Sign out
+- Theme toggle
 - Compact top-right "Log in" pill for logged-out visitors on mobile (`md:hidden`) — desktop shows the full Sign in / Try a session block
-- Hidden on login/signup pages
+- Hidden on login/signup and print pages
 
 ---
 
@@ -509,9 +511,8 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 | onClose | function | Yes | - | Handler to close menu |
 
 **Features:**
-- Full-screen overlay
-- Slide animation
-- All navigation links
+- Drawer that slides in from the left over a dimmed backdrop
+- Role-based navigation links (public links for visitors) and theme toggle
 - **Notifications** row with the unread count (signed-in users); opens the notification panel as a sheet
 - Logout button
 
@@ -531,7 +532,7 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 | maxWidth | number | No | 380 | Widest the button may get |
 | ...props | - | - | - | Passed to `GoogleLogin` (`onSuccess`, `onError`, `text`, …) |
 
-**Used In:** `Login.jsx`, `Signup.jsx`, `JoinClass.jsx`, `ChallengePlay.jsx`, `TryNow.jsx` (quick-check result)
+**Used In:** `Login.jsx`, `Signup.jsx`, `JoinClass.jsx`, `ChallengePlay.jsx`, `TryNow.jsx` (quick-check result), `board-sprint/BuyCard.jsx`
 
 ---
 
@@ -601,14 +602,13 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 **Props:**
 | Prop | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
-| subject | object | Yes | - | Subject data with progress metrics |
-| onSelect | function | No | - | Handler when subject is clicked |
+| data | object | Yes | - | Subject coverage, mastery and chapter breakdown |
+| onPractice | function | No | - | Starts practice from the AI insight |
 
 **Features:**
-- Subject name and icon
-- Coverage percentage bar
-- Mastery percentage bar
-- Status badge (Strong/Moderate/Weak/Not Started)
+- Subject coverage and mastery figures
+- Breakdown of chapters by status (not started, weak, needs revision and so on)
+- AI insight on demand
 
 ---
 
@@ -622,7 +622,8 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 | Prop | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
 | chapters | array | Yes | - | Array of chapter progress data |
-| onChapterSelect | function | No | - | Handler when chapter is clicked |
+| onChapterClick | function | No | - | Handler when chapter is clicked |
+| onStartSession | function | No | - | Starts practice on a chapter |
 
 ---
 
@@ -636,14 +637,15 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 | Prop | Type | Required | Default | Description |
 |------|------|----------|---------|-------------|
 | chapter | object | Yes | - | Chapter data with topics |
-| onBack | function | No | - | Handler to go back to list |
-| onPractice | function | No | - | Handler to start practice |
+| onClose | function | No | - | Closes the view |
+| onStartSession | function | No | - | Starts practice on the chapter |
+| onTopicClick | function | No | - | Overrides what tapping a topic does |
 
 **Features:**
 - Coverage and mastery metrics
 - Topic list with individual progress
 - AI insights (rendered as Markdown)
-- "Practice Now" CTA button
+- "Focus Practice" button
 
 ---
 
@@ -655,13 +657,13 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 
 **Purpose:** Configuration panel for starting a study session
 
-**Props:** Uses Redux store for state
+**Props:** `onStartSession` (function), `initialConfig` (object, optional pre-selection)
 
 **Features:**
 - Class selector
 - Subject selector
 - Chapter selector
-- Question type selector (MCQ, True/False, etc.)
+- Question type selector (Multiple Choice, Fill in Blanks)
 - Difficulty selector
 - Start session button
 
@@ -678,7 +680,12 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 |------|------|----------|---------|-------------|
 | isOpen | boolean | Yes | - | Whether modal is visible |
 | onClose | function | Yes | - | Handler to close modal |
-| results | object | Yes | - | Session results data |
+| score, totalQuestions | number | Yes | - | Session result |
+| onHome | function | Yes | - | **Back to Dashboard** |
+| sessionData | object | No | - | The finished session |
+| userId | string | No | - | Current user |
+| onFeedbackSubmit | function | No | - | Saves the session rating |
+| weakTopics, onPractiseWeak | array, function | No | `[]`, - | Weak-topics card and practise button |
 
 **Features:**
 - The results are a real dialog (`Modal` with `dismiss="escape"`) and open first; new badges (`BadgeUnlockToast`) are shown one at a time after them. Esc does what **Back to Dashboard** does, a tap outside does nothing
@@ -687,8 +694,6 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 - Total questions answered
 - Correct/incorrect count
 - Accuracy percentage
-- Time taken
-- Option to view answers or start new session
 - Pinned footer that stays on screen on every phone size: **Challenge on WhatsApp** (`ChallengeShareCard variant="footer"`, sessions with 3+ answers) above the primary action
 
 ---
@@ -699,7 +704,7 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 
 **Location:** `/src/components/feedback/FeedbackModal.jsx`, `/src/components/feedback/ReportProblemButton.jsx`
 
-**Purpose:** One feedback dialog (`FeedbackModal`, built on `ui/Modal`) shared by every entry point. On phones it opens from **Help & feedback** in the Menu (the earlier floating Help pill was removed in December 2026). `ReportProblemButton` opens the same form from the 404 page, the crash screen, the practice error state and the dashboard load error, with the page address and the error message (never a stack trace) attached. `utils/feedbackContext.js` adds the page, question, app version and a short device summary automatically.
+**Purpose:** One feedback dialog (`FeedbackModal`, built on `ui/Modal`) shared by every entry point. On phones it opens from **Help & feedback** in the Menu. `ReportProblemButton` opens the same form from the 404 page, the crash screen, the practice error state and the dashboard load error, with the page address and the error message (never a stack trace) attached. `utils/feedbackContext.js` adds the page, question, app version and a short device summary automatically.
 
 ---
 
@@ -745,10 +750,9 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 **Purpose:** CRUD interface for managing schools
 
 **Features:**
-- School list with search
+- School list, with demo schools hidden unless shown
 - Create school form
-- Edit school modal
-- Delete confirmation
+- Edit school form
 
 ---
 
@@ -759,9 +763,9 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 **Purpose:** Manage teachers with individual and bulk creation
 
 **Features:**
-- Teacher list with filters
-- Individual teacher creation
-- Bulk CSV upload
+- Teacher list by school
+- Create one or many teachers at once (add rows)
+- Edit and delete
 - School assignment
 
 ---
@@ -773,10 +777,9 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 **Purpose:** Manage students with individual and bulk creation
 
 **Features:**
-- Student list with filters
-- Individual student creation
-- Bulk CSV upload
-- School and class assignment
+- Student list by school
+- Create one or many students at once (add rows)
+- Edit and delete
 
 ---
 
@@ -800,10 +803,9 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 **Purpose:** Assign teachers to students with section filtering
 
 **Features:**
-- Teacher-student relationship view
-- Section filter
-- Bulk assignment
-- Remove assignment
+- Create teacher-student mappings
+- Section filter and student search
+- Bulk assignment (existing links are listed in Relation View)
 
 ---
 
@@ -829,8 +831,8 @@ import ScrollToTop from '@/components/common/ScrollToTop';
 
 **Features:**
 - Chapter list with topic count
-- Expandable topic details
-- Topic status indicators
+- Linked topic names per chapter
+- **Check RAG** status per chapter
 
 ---
 

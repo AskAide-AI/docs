@@ -78,7 +78,7 @@ The `ConfirmDialog` component at `/src/components/common/ConfirmDialog.jsx` prov
 - Primary (safe) button focused on open
 
 ```jsx
-import ConfirmDialog from '@/components/common/ConfirmDialog';
+import ConfirmDialog from '../common/ConfirmDialog';
 
 <ConfirmDialog
   isOpen={showDialog}
@@ -93,7 +93,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog';
 
 ### Button Hierarchy for Destructive Actions
 
-The safe action (cancel/stay) is visually emphasized as the PRIMARY button (solid accent color). The destructive action (delete/leave) is de-emphasized as an outline button. This follows the pattern used by Gmail, Slack, and Notion.
+The safe action (cancel/stay) is visually emphasized as the PRIMARY button (solid accent color). The destructive action (delete/leave) is de-emphasized as a quieter danger button. This follows the pattern used by Gmail, Slack, and Notion. For actions that destroy nothing (Publish, Submit), pass `tone="neutral"` so the confirm button is the primary one.
 
 ---
 
@@ -134,6 +134,8 @@ The safe action (cancel/stay) is visually emphasized as the PRIMARY button (soli
 ---
 
 ## ARIA Labels
+
+The snippets below show the underlying HTML. In app code use the shared components (`IconButton` with `label`, `Field` + `Input`), which wire these attributes up; a raw `<button>` or `<input>` is a lint error.
 
 ### Buttons with Icons Only
 ```jsx
@@ -193,26 +195,26 @@ The safe action (cancel/stay) is visually emphasized as the PRIMARY button (soli
 
 ### Good Contrast Examples
 ```jsx
-// Good contrast
-<span className="bg-blue-600 text-white">Button</span>  // ~7.5:1
-<span className="bg-gray-100 text-gray-900">Text</span> // ~15.8:1
+// Good contrast - token pairs checked by a test in every theme
+<span className="bg-[var(--accent)] text-[var(--on-accent)]">Button</span>
+<span className="bg-[var(--bg-card)] text-[var(--text-primary)]">Text</span>
 
-// Bad contrast - avoid
-<span className="bg-gray-300 text-gray-400">Low contrast</span>
+// Bad contrast - avoid (a light fill colour used as text)
+<span className="bg-[var(--bg-card)] text-[var(--accent-secondary)]">Low contrast</span>
 ```
 
 ### Don't Rely on Color Alone
 ```jsx
 // Good - uses color AND icon
-<span className="text-red-600">
+<span className="text-[var(--danger)]">
   <ExclamationIcon /> Error: Invalid input
 </span>
 
 // Good - uses color AND text
-<span className="text-green-600">✓ Success</span>
+<span className="text-[var(--color-success)]">✓ Success</span>
 
 // Bad - color only
-<span className="text-red-600">Invalid</span>
+<span className="text-[var(--danger)]">Invalid</span>
 ```
 
 ---
@@ -223,7 +225,7 @@ The safe action (cancel/stay) is visually emphasized as the PRIMARY button (soli
 ```css
 /* Good - visible focus */
 :focus-visible {
-  outline: 2px solid #3b82f6;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -238,7 +240,7 @@ button:focus {
 <button className="
   focus:outline-none 
   focus:ring-2 
-  focus:ring-blue-500 
+  focus:ring-accent 
   focus:ring-offset-2
 ">
   Accessible Button
@@ -264,11 +266,11 @@ button:focus {
       aria-invalid={!!errors.email}
       aria-describedby="email-error email-hint"
     />
-    <span id="email-hint" className="text-sm text-gray-500">
+    <span id="email-hint" className="text-sm text-[var(--text-muted)]">
       We'll never share your email
     </span>
     {errors.email && (
-      <span id="email-error" role="alert" className="text-red-600">
+      <span id="email-error" role="alert" className="text-[var(--danger)]">
         {errors.email.message}
       </span>
     )}
@@ -313,6 +315,8 @@ button:focus {
 ---
 
 ## Skip Links
+
+The app has no skip link yet; this is the pattern to use when adding one.
 
 ```jsx
 // At the top of the page

@@ -18,7 +18,7 @@ A modern, high-performance EdTech platform built with React, JavaScript, and Tai
 - **Teacher Dashboard**: Comprehensive analytics, student activity feeds, and progress monitoring.
 - **Student Quiz System**: Structured assessment management with auto-grading and results history.
 - **Auto Question Paper Generator**: Professional board-style exam papers generated in seconds.
-- **Lead Magnet**: Public-facing free paper generator with automatic WhatsApp delivery.
+- **Lead Magnet**: Public-facing free paper generator, no signup needed.
 - **Mastery Analytics**: Topic-level progress tracking with AI-generated learning insights.
 - **Multi-Role Support**: Tailored experiences for Students, Teachers, Principals, Parents, and Admins.
 - **Challenges & Refer & Earn**: Challenge a friend on WhatsApp (played without login) and invite friends for a shared gift.

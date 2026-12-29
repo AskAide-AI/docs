@@ -6,7 +6,7 @@ sidebar_position: 510
 
 # AskAide AI — Cross-Repository Map
 
-This document maps all three AskAide AI repositories, their locations, architecture, and integration points.
+This document maps the AskAide AI application repositories and the shared contracts, their locations, architecture, and integration points.
 Use this file to understand how changes in one repo affect the others.
 
 ---
@@ -30,7 +30,7 @@ User's Browser
       ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  Frontend (React 18 + Vite)                                 │
-│  Port: 5173 (dev) / 3000 (prod preview)                     │
+│  Port: 5173 (dev)                                           │
 │  Repo: frontend/                                            │
 │                                                              │
 │  Key files:                                                 │
@@ -67,9 +67,9 @@ User's Browser
 ┌──────────────────────────────┐          ┌──────────────────┐
 │  AI Service (FastAPI)        │          │  MongoDB Atlas   │
 │  Port: 8000                  │          │                  │
-│  Repo: ai-service/                       │  Database:       │
-│                              │          │  study_platform  │
-│  Key files:                  │          │  ai_service      │
+│  Repo: ai-service/                       │  (shared by      │
+│                              │          │   Backend and    │
+│  Key files:                  │          │   AI Service)    │
 │    main.py                   │          └──────────────────┘
 │    services/                 │
 │      rag.py                  │
@@ -96,8 +96,8 @@ User's Browser
 
 ### Frontend → Backend (REST API)
 
-- **Base URL:** `VITE_API_URL` (default: `http://localhost:4000/api/v1`)
-- **Auth:** JWT stored in `localStorage('token')`, injected via Axios interceptor
+- **Base URL:** `VITE_API_URL` (local development: `http://localhost:4000/api/v1`)
+- **Auth:** JWT stored in `localStorage('token')` and injected via an Axios interceptor, or httpOnly cookies when cookie mode is on
 - **Response envelope:** `{ success: boolean, message: string, data: T }`
 - **All AI features** are proxied through the backend — frontend never calls AI Service directly
 
@@ -108,29 +108,29 @@ User's Browser
 | `POST /chapters/create-with-pdf` | `POST /v1/upload-document` | FormData (file + metadata) | Upload PDF for RAG |
 | `DELETE /chapters` | `POST /v1/delete-document` | JSON `{ class_id, subject_id, chapter_id }` | Delete from RAG |
 | `POST /chapters/check-rag-status` | `POST /v1/search-document` | JSON | Check RAG existence |
-| `POST /questions/batch/:chapterId/...` | — | Calls AI when DB has insufficient questions | Internal _callAIService() |
+| `GET /questions/batch/chapter/:chapterId/type/:questionType/difficulty/:difficulty/session/:sessionId` | `POST /v1/generate-questions` | JSON (in the background) | Calls AI when the DB has too few questions |
 | `GET /topic-progress/ai-insights/subject/:subjectId` (user from the JWT) | `GET /v1/ai-insights/subject` | Query params | AI learning insights (the Backend caches them and applies a daily limit per user) |
 | `GET /topic-progress/ai-insights/chapter/:chapterId` (user from the JWT) | `GET /v1/ai-insights/chapter` | Query params | AI learning insights (cached, daily limit) |
+| `GET /topic-progress/teacher/class-insights` | `GET /v1/ai-insights/teacher/class` | Query params | Class-level insight for a teacher |
 | `POST /api/v1/ai-assistant` | `POST /v1/ai-agent` | JSON | AI content generation — returns `generation_id` |
 | — (reply to a non-request) | `reply_only`, `message_kind` in the `/v1/ai-agent` response | JSON | The Backend returns `200` with `replyOnly` and `messageKind`, shown as a plain note |
 | — (offline) | `tools/board_sprint export` | JSON files | Checked board paper answers copied into the Backend's Board Sprint module |
 | `POST /api/v1/ai-assistant/continue` | `POST /v1/ai-agent` | JSON (with `session_id`) | Continue clarification session |
+| `POST /api/v1/ai-assistant/stream` | `POST /v1/ai-agent/stream` | SSE | Streaming AI content generation |
+| `/api/v1/ai-assistant/conversations*` | `/v1/conversations*` | Query params | Chat history |
 | `GET /api/v1/ai-assistant/export/:generationId` | `GET /v1/ai-agent/generation/{generationId}` (lookup) + backend generates PDF | — | PDF export via Puppeteer |
-| — (called from backend controller) | `POST /v1/ai-agent/modify` | JSON | Modify existing generation |
-| — (called from backend controller) | `GET /v1/ai-agent/history` | Query params | Generation history |
-| — (called from backend controller) | `GET /v1/ai-agent/generation/{id}` | Path param | Single generation lookup |
 | `GET /api/v1/admin/system/llm/status`, `GET .../models` (`llmSystem.service.js`) | `GET /v1/admin/llm/status`, `GET /v1/admin/llm/models` | Query params (`freeOnly` → `free_only`) | SuperAdmin AI System tab: live LLM, model suggestions |
 | `POST /api/v1/admin/system/llm/test`, `/active`, `/reset` (`llmSystem.service.js`) | `POST /v1/admin/llm/test`, `/active`, `/reset` | JSON; admin email sent as `requested_by` | Test a model; switch the live LLM instantly; back to env default. 400/409/503/504 passed through, not mapped to 502 |
 | `POST /api/v1/admin/system/llm/features/:feature`, `.../reset` (`llmSystem.service.js`) | `POST /v1/admin/llm/features/{feature}`, `/features/{feature}/reset` | JSON; admin email sent as `requested_by` | Give one AI feature (PDF processing, practice questions, assistant chat, assistant content, insights) its own model and/or temperature, or make it follow the live model again |
 
-**Key cross-repo contract:** The AI Service returns `generation_id` in every successful `/v1/ai-agent` response. The Backend forwards this as `generationId` to the Frontend. The Frontend uses it to display a "Download PDF" button and (in future) a "Modify" button.
+**Key cross-repo contract:** The AI Service returns `generation_id` in every successful `/v1/ai-agent` response. The Backend forwards this as `generationId` to the Frontend. The Frontend uses it to display a "Download PDF" button. The Backend does not call `/v1/ai-agent/modify` or `/v1/ai-agent/history` today.
 
 ### AI Service `_callAIService()` (Questions Service)
 
 The question generation AI call is built from the `AI_ENDPOINT` base URL:
 - Payload: `{ class_id, subject_id, chapter_id, topics, is_distinct, n, type, difficulty }`
 - Endpoint: `POST {AI_ENDPOINT}/v1/generate-questions` (default base: `http://localhost:8000`)
-- Timeout: 240 seconds (4 min) — `AI_REQUEST_TIMEOUT_MS = 4 * 60 * 1000`
+- Timeout: 240 seconds (4 min)
 - **Non-blocking:** The Backend calls this via `_startBackgroundGeneration()` which never `await`s the result — the request returns immediately, and the AI call runs fire-and-forget in the background.
 - **Deduplication is the Backend's responsibility:** The AI service returns all generated questions; the Backend's `_dedupeNewQuestions()` compares normalized text against existing docs before inserting, so the AI service doesn't need to track what was already generated.
 
@@ -144,11 +144,11 @@ Frontend (multipart upload)
   → Backend POST /chapters/create-with-pdf
     → Backend saves chapter to MongoDB
     → Backend POSTs file + metadata to AI Service /v1/upload-document
-      → AI Service extracts text → chunks → summarizes → extracts topics
-      → AI Service embeds chunks → stores in Qdrant
-      → AI Service returns { topics, summary }
-    → Backend auto-creates Topic + ChapterTopics from AI's topic_keys
-    → Backend returns chapter to Frontend
+      → AI Service answers 202 { task_id, status: "queued" }
+      → In the background: extracts text → chunks → summarizes → extracts topics
+        → embeds chunks → stores in Qdrant
+      → Result (topic_keys, summary) is read from /v1/upload-status/{task_id}
+    → Backend returns chapter to Frontend (it does not poll upload-status today)
 ```
 
 ### Question Generation Pipeline
@@ -221,6 +221,6 @@ Frontend requests insights
 
 1. **Frontend changes** → Check if `src/api/endpoints.js` and `src/api/*.api.js` match backend routes in `backend/routes/v1/`
 2. **Backend changes** → Update `shared-contracts/api-definitions.md` AND the corresponding frontend API wrapper
-3. **AI Service changes** → Update `shared-contracts/data-models.ts` (AI schemas section) AND verify backend calls match. If adding a MongoDB collection, add it to both `DOCUMENTATION.md` (MongoDB collections table) and `CROSS_REPO_MAP.md`
+3. **AI Service changes** → Update `shared-contracts/data-models.ts` (AI schemas section) AND verify backend calls match. If adding a MongoDB collection, document it in the AI service LLD and this map
 4. **Shared Contracts changes** → Must update JSON Schema AND all three repos' implementations
-5. **Adding AI Agent endpoint** → Must add to `education_ai_agent.py` method, `main.py` route, `shared-contracts/api-definitions.md`, `DOCUMENTATION.md`, and the Backend's ai-assistant module
+5. **Adding AI Agent endpoint** → Must add to `education_ai_agent.py` method, `main.py` route, `shared-contracts/api-definitions.md`, and the Backend's ai-assistant module

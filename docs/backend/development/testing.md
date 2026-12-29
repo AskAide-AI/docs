@@ -6,15 +6,15 @@ sidebar_position: 390
 
 # AskAide AI - Testing
 
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-29
 
 ---
 
 ## Current Status
 
-> ✅ **Tests are implemented.** 88 test files exist: 78 across 26 of the 28 modules and 10 for shared code in `src/shared/tests/` (academic year helper, cache, cookie auth and CSRF check, CSV, daily quota, the OTP model, rate-limit skip, operator-key stripping). The modules covered are announcement, attendance, auth, challenge, content, demo, fees, gradebook, notice, notification, onboarding, parent, principal, progress, question-paper, questions, quiz, referral, school, supporting, teacher, timetable and user. Most test a service with mocked models; a few test a controller or mount a real router (see [Route Tests](#route-tests)).
+> ✅ **Tests are implemented.** 88 test files exist: 78 across 26 of the 28 modules and 10 for shared code in `src/shared/tests/` (academic year helper, cache, cookie auth and CSRF check, CSV, daily quota, mail sender, the OTP model, rate-limit skip, answer matching, operator-key stripping). The modules covered are ai-assistant, announcement, attendance, auth, board-sprint, campaign, challenge, content, demo, fees, gradebook, notice, notification, onboarding, parent, principal, progress, question-paper, questions, quiz, referral, school, supporting, teacher, timetable and user. Most test a service with mocked models; a few test a controller or mount a real router (see [Route Tests](#route-tests)).
 
-**Continuous integration.** A GitHub Actions workflow runs `npm test` on Node 22 on every push and pull request to `main`, and every Monday at 09:00 IST (so dependency breakage shows up without a push). It needs no database or API keys. `npm run lint` also runs but does not block: it still reports unused-variable errors. CI does not gate the deploy.
+**Continuous integration.** A GitHub Actions workflow runs `npm test` on Node 22 on every push and pull request to `main`, and every Monday at 09:00 IST (so dependency breakage shows up without a push). It needs no database or API keys. `npm run lint` also runs but does not block: it still reports errors (mostly unused variables). CI does not gate the deploy.
 
 ---
 
@@ -34,7 +34,7 @@ Mongoose models are mocked using `jest.unstable_mockModule` (not `mongodb-memory
 Tests live alongside their modules in `src/modules/*/tests/`:
 
 ```
-Backend/
+backend/
 └── src/
     └── modules/
         ├── auth/tests/auth.service.test.js
@@ -168,6 +168,9 @@ describe('Quiz Service', () => {
 | School | `sectionTeacher.service.test.js`, `school.service.test.js` | Who may write attendance and marks, school scoping, saving the letterhead fields, academic year and medium |
 | Onboarding | `promotion.service.test.js`, `promotion.routes.test.js` | Year-end promotion, keep back, pass out, undo, `PLAN_CHANGED` |
 | Onboarding | `studentExport.service.test.js`, `studentLogin.service.test.js` | UDISE+ CSV, slip status for accounts that signed in without a slip |
+| Board Sprint | `boardSprint.routes.test.js`, `razorpayPurchase.test.js`, `parentPay.test.js`, `quickAccount.routes.test.js` | Paper access, purchases, parent pay links, email-only buying |
+| AI Assistant | `aiAssistant.service.test.js`, `aiAssistant.routes.test.js`, `aiAssistant.controller.test.js` | Proxy to the AI service and its route guards |
+| Campaign | `campaignFailureReason.test.js` | Why a campaign email failed |
 | Demo | `demoRebuild.test.js` | Rebuild retries, half-built demo repair, `/demo/status` fields |
 | Questions | `bulkGenerate.test.js` | Bulk generation takes over dead jobs, skips repeat failures |
 | Progress | `dailyChallenge.service.test.js` | Server-side scoring, atomic completion, repeat returns the first result |
@@ -177,7 +180,7 @@ describe('Quiz Service', () => {
 
 ## Route Tests
 
-`parentDashboard.routes.test.js`, `userDataRoutes.test.js`, `teacherDashboard.routes.test.js` and `principalScope.routes.test.js` check the role and ownership guards end to end through the real router. Each mounts the router on a bare Express app listening on a random port, signs test JWTs with a test `JWT_SECRET`, and calls it with `fetch`; the controllers or services behind it are mocked. There is no supertest dependency.
+Route tests (for example `parentDashboard.routes.test.js`, `userDataRoutes.test.js`, `teacherDashboard.routes.test.js`, `principalScope.routes.test.js` and `crossSchool.routes.test.js`) check the role and ownership guards end to end through the real router. They mount the router on a bare Express app listening on a random port, sign test JWTs with a test `JWT_SECRET`, and call it with `fetch`; the controllers or services behind it are mocked. There is no supertest dependency.
 
 ---
 
@@ -194,12 +197,11 @@ describe('Quiz Service', () => {
 ## Recommended Coverage Expansion
 
 ### Phase 1 (Next Sprint)
-1. **ai-assistant** — content generation calls, clarify flow, error handling
-2. **goal** — CRUD operations and daily reset logic
+1. **goal** — CRUD operations and daily reset logic
+2. **feedback** — reactions, behavioral prompts, suggestion moderation
 
 ### Phase 2
-1. **parent** — dashboard data aggregation (the routes are covered; the service is not)
-2. **campaign** and **feedback** — campaign sends, unsubscribe tokens, suggestion moderation
+1. **campaign** — campaign sends and unsubscribe tokens (only failure reasons are covered today)
 
 ### Phase 3
 1. Integration tests for cross-module flows (auth → study → progress)
@@ -209,9 +211,9 @@ describe('Quiz Service', () => {
 
 | Metric | Current | Target |
 |--------|---------|--------|
-| Modules with tests | 23/27 (85%) | 27/27 (100%) |
+| Modules with tests | 26/28 (93%) | 28/28 (100%) |
 | Service method coverage | ~40% | 70%+ |
-| Controller coverage | 1 controller, 4 route files | 50%+ |
+| Controller coverage | 2 controller test files, 13 route test files | 50%+ |
 | Integration tests | 0 | 3 critical flows |
 
 ### What to Test
