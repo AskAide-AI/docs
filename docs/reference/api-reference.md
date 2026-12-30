@@ -1415,21 +1415,25 @@ Mastery counts and highlights across all of the signed-in user's topics. `topicN
     "counts": { "WEAK": 6, "LEARNING": 12, "PRACTICING": 14, "MASTERED": 10 },
     "weakestTopics": [
       {
+        "topicId": "...",
         "topicName": "Integers",
+        "chapterId": "...",
         "chapterName": "Number Systems",
+        "subjectId": "...",
         "subjectName": "Mathematics",
+        "classId": "...",
         "masteryState": "WEAK",
         "masteryScore": 0.22,
         "totalAttempts": 9
       }
     ],
-    "strongestTopics": [ "...same item shape..." ],
-    "recentlyImproved": [ "...same item shape, without totalAttempts..." ]
+    "strongestTopics": [ "...same item shape, without the ids..." ],
+    "recentlyImproved": [ "...same item shape, without the ids and totalAttempts..." ]
   }
 }
 ```
 
-Each list holds up to 5 topics. `recentlyImproved` lists topics updated in the last 7 days with mastery above 0.3.
+Each list holds up to 5 topics. `weakestTopics` lists only topics with at least 5 answers and mastery below 0.6, in an open chapter of the student's current class. `recentlyImproved` lists topics updated in the last 7 days with mastery above 0.3.
 
 ---
 
